@@ -22,9 +22,6 @@ services:
 #=======================================#
 module:
   proxy: direct
-  hugoVersion:
-    extended: true
-    min: "0.168.0"
   imports:
     - path: github.com/pgsty/oink
   mounts:

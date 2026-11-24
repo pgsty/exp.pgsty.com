@@ -1,0 +1,25 @@
+/* Theme rules whose values came from the site's Sass variables. Where a rule
+   ends in :where(:not(...)), a later theme rule of equal specificity already
+   overrode the value for those selectors; the suffix keeps it that way. */
+
+:root,
+[data-bs-theme=light] {
+  --bs-font-monospace: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+[data-td-typography=system] {
+  --bs-font-monospace: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@media (max-width: 767.98px) {
+  html:has(body.td-shell-chrome) {
+    scroll-padding-top: var(--td-scroll-padding-top);
+  }
+}
+.td-landing-download-tabs .nav-link > i {
+  margin-inline-end: 0.45em;
+}
+
+.td-landing-landing-steps > li > i {
+  margin-inline-start: 0.5em;
+}
