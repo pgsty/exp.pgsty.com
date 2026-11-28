@@ -10,6 +10,7 @@ sidebar_root_link_self: true
 toc_root: true
 outputs: [HTML, RSS, print]
 images: [img/pg_exporter.webp]
+blog_index_toggle: true
 cascade:
   type: blog
   outputs: [HTML, print]

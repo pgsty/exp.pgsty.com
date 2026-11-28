@@ -57,7 +57,7 @@ languages:
       main:
         - identifier: download
           name: Download
-          weight: 30
+          weight: 20
           pageRef: /download
           pre: <i class='fa-solid fa-download'></i>
         - identifier: docs
@@ -99,7 +99,7 @@ languages:
             description: Command-line flags, environment variables, defaults, and precedence
         - identifier: blog
           name: Blog
-          weight: 20
+          weight: 30
           pageRef: /blog
           pre: <i class='fa-solid fa-blog'></i>
         - identifier: blog-article
@@ -118,14 +118,11 @@ languages:
           params:
             icon: fa-solid fa-pen-ruler
             description: Decisions, alternatives, invariants, and release boundaries
-        - identifier: blog-release
-          parent: blog
+        - identifier: release
           name: Release
-          weight: 30
-          pageRef: /blog/release
-          params:
-            icon: fa-solid fa-clipboard-list
-            description: One bilingual article for every repository tag
+          weight: 40
+          pageRef: /release
+          pre: <i class='fa-solid fa-tags'></i>
   zh:
     label: 简体中文
     locale: zh-CN
@@ -149,7 +146,7 @@ languages:
       main:
         - identifier: download
           name: 下载
-          weight: 30
+          weight: 20
           pageRef: /download
           pre: <i class='fa-solid fa-download'></i>
         - identifier: docs
@@ -191,7 +188,7 @@ languages:
             description: 命令行参数、环境变量、默认值与优先级
         - identifier: blog
           name: 博客
-          weight: 20
+          weight: 30
           pageRef: /blog
           pre: <i class='fa-solid fa-blog'></i>
         - identifier: blog-article
@@ -210,14 +207,11 @@ languages:
           params:
             icon: fa-solid fa-pen-ruler
             description: 决策、备选方案、不变量与发布边界
-        - identifier: blog-release
-          parent: blog
+        - identifier: release
           name: 发布
-          weight: 30
-          pageRef: /blog/release
-          params:
-            icon: fa-solid fa-clipboard-list
-            description: 每个仓库标签对应一篇双语文章
+          weight: 40
+          pageRef: /release
+          pre: <i class='fa-solid fa-tags'></i>
 
 #=======================================#
 # Taxonomies and blog URLs

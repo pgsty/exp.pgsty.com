@@ -36,7 +36,7 @@ content/
   authors/vonng/_index.md     # author taxonomy profile, with its portrait
   blog/article/<slug>/        # original-language articles plus bundled media
   blog/design/*.md            # bilingual, dated design and decision records
-  blog/release/vX.Y.Z.md      # one post per Git tag
+  release/vX.Y.Z.md      # one post per Git tag
 ```
 
 `/start/` and `/download/` are OINK landing pages rather than manual pages:
@@ -47,7 +47,7 @@ raw content, and both pages are navigation entries readers search for.
 
 Every English `.md` page has a `.zh.md` peer. Blog content stays under
 `content/blog/`, but its public URL drops the `blog` component: for example,
-`content/blog/release/v1.4.1.md` publishes at `/release/v1.4.1/`, while
+`content/release/v1.4.1.md` publishes at `/release/v1.4.1/`, while
 `content/blog/design/snapshot-histograms.md` publishes at
 `/design/snapshot-histograms/`.
 

@@ -45,7 +45,7 @@ LibSass deprecation warning is accepted. No external Sass compiler is required.
   restating it. Put a new download fact in `data/download/pg-exporter.yaml`
   rather than in a new section.
 - Blog sources live under `content/blog/`, but public URLs omit `blog` through
-  the Hugo permalink rule. `content/blog/release/v1.4.1.md` is
+  the Hugo permalink rule. `content/release/v1.4.1.md` is
   `/release/v1.4.1/`; the Chinese peer is `/zh/release/v1.4.1/`.
 - Design records live under `content/blog/design/` and publish at `/design/`
   plus `/zh/design/`. Do not add explicit `/blog/design/` URLs or recreate a
@@ -67,7 +67,7 @@ knowledge surface for humans and agents. Authority is split deliberately:
 | What does the latest stable release support? | Stable tag/artifacts plus current manuals |
 | How should a user install, configure, secure, or operate it? | Root-level manuals in this repository |
 | Why was an architecture or compatibility decision made? | `content/blog/design/` |
-| What shipped in a tagged version? | `content/blog/release/` plus the Git tag/Release |
+| What shipped in a tagged version? | `content/release/` plus the Git tag/Release |
 | How does Pigsty embed PG Exporter? | Current Pigsty module and its upstream manuals |
 
 The local sibling source is normally `../pg_exporter`. The upstream Pigsty
@@ -88,7 +88,7 @@ Use the smallest correct surface:
 | --- | --- |
 | Architecture, public contract, failure semantics, compatibility choice, rejected alternative | `content/blog/design/<slug>.md` and `<slug>.zh.md` |
 | Current user procedure or reference | Root-level paired manual such as `content/config.md` and `content/config.zh.md` |
-| One tagged version's delivered changes | `content/blog/release/vX.Y.Z.md` and `.zh.md` |
+| One tagged version's delivered changes | `content/release/vX.Y.Z.md` and `.zh.md` |
 | Homepage or landing-page product copy | `data/home/` or `data/landing/` |
 | Download channel, artifact, or checksum | `data/download/pg-exporter.yaml` |
 | Executable schema, code comment, fixture, or test-only explanation | The `pg_exporter` source repository |
