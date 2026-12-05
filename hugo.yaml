@@ -330,7 +330,7 @@ params:
   ui:
     compare: true
     preset: paper
-    preset_menu: [paper, slate, ink, terminal]
+    preset_menu: [paper, slate, github, ink, news, terminal]
     blog_index_size: 60
     # Let a reader cycle a blog index through rows, cards, and the compact
     # table. The release archive publishes the table form; the toggle keeps the
