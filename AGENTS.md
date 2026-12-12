@@ -8,7 +8,7 @@ replace the symlink with a copied, divergent instruction file.
 
 ## OINK build baseline
 
-As of 2026-12-05, this site uses OINK v1.9.0.
+As of 2026-12-12, this site uses OINK v1.9.1.
 Keep CI and local builds on this baseline. Do not enable `--panicOnWarning`
 or `HUGO_PANICONWARNING`; keep warnings visible and review them. The upstream
 LibSass deprecation warning is accepted. No external Sass compiler is required.
@@ -31,19 +31,15 @@ LibSass deprecation warning is accepted. No external Sass compiler is required.
 - Documentation pages live at the root: `/download/`, `/install/`, `/config/`, `/api/`.
   `/docs/` is only the overview page. Do not move the manuals into
   `content/docs/` or add a `/docs/` prefix to their URLs.
-- `/download/` and `/start/` are OINK landing pages, not manual pages. Their
-  front matter is `layout: landing` plus `landing: <key>`, and their sections
-  live in `data/landing/<key>/{en,zh}.yaml`. Their Markdown bodies are never
-  rendered and exist only so OINK's offline index does not skip them; keep that
-  text an accurate summary of the page. `/start/` keeps the section ids
+- `/start/` uses the ordinary documentation layout. Keep the procedure in
+  `content/start.md` and `content/start.zh.md`, with the section ids
   `install`, `create-monitoring-user`, `run-and-verify`, and
   `hook-into-prometheus` in both languages, because other pages link to them by
   fragment.
-- `/download/` stays short on purpose: hero, install matrix, next steps. The
-  matrix names each route's lifecycle owner and its commands, so a prose
-  comparison in front of it and an activation checklist behind it were both
-  restating it. Put a new download fact in `data/download/pg-exporter.yaml`
-  rather than in a new section.
+- `/download/` uses `layout: landing` and `landing: download`. Its platform
+  links and installation tabs read `data/download/pg-exporter.yaml`. Edit the
+  surrounding copy in `data/landing/download/{en,zh}.yaml`. Its Markdown body
+  supplies the summary for offline search.
 - Blog sources live under `content/blog/`, but public URLs omit `blog` through
   the Hugo permalink rule. `content/release/v1.4.1.md` is
   `/release/v1.4.1/`; the Chinese peer is `/zh/release/v1.4.1/`.
@@ -70,11 +66,10 @@ knowledge surface for humans and agents. Authority is split deliberately:
 | What shipped in a tagged version? | `content/release/` plus the Git tag/Release |
 | How does Pigsty embed PG Exporter? | Current Pigsty module and its upstream manuals |
 
-The local sibling source is normally `../pg_exporter`. The upstream Pigsty
-module manuals are normally:
-
-- `../pigsty.io/content/docs/pg_exporter` (English)
-- `../pigsty.cc/content/docs/pg_exporter` (Chinese)
+The local product repository is normally `../pg_exporter`. Author the bilingual
+product manuals in its `docs/` tree. This checkout also builds the public site.
+For Pigsty integration, the PGSQL module manuals are the current references
+([English](https://pigsty.io/docs/pgsql/monitor/), [Chinese](https://pigsty.cc/docs/pgsql/monitor/)).
 
 A development source tree can justify an **Implemented but unreleased** Design
 record. It must not silently rewrite stable manuals, download data, version
@@ -174,21 +169,12 @@ The site build proves source/render integrity, not hosted deployment. Passing Go
 tests proves an implementation candidate, not a tag, package, Pigsty rollout,
 or production endpoint.
 
-## Manual synchronization
+## Publishing content changes
 
-`bin/sync_pg_exporter_content.py` imports `install`, `deploy`, `config`, and
-`api`, rewrites `/docs/pg_exporter/...` links to the standalone URL layout, and
-generates one release post per Git tag. Run it from the site root with all three
-explicit path arguments shown in `README.md`.
-
-The sync script does not own `content/blog/design/`. Never extend a mechanical
-manual/release sync so it overwrites authored design history.
-
-The manual pages `intro`, `compatibility`, `security`, `troubleshooting`,
-`collectors`, and `development` are standalone-site extensions. Preserve their
-extra detail during an upstream sync. `start` is deliberately not imported: the
-Quick Start is a site-authored landing page, and importing the upstream manual
-page would replace its front matter.
+Port the changed manuals, landing data, and release pages from the product
+repository's `docs/` tree before validating this publishing checkout. The
+retired Pigsty manuals serve redirects. The historical conversion utility
+accepts snapshots of the old manuals and a separate scratch output directory.
 
 `bin/build_architecture_diagram.py` generates the four homepage hero diagrams
 (English and Chinese, light and dark) into `static/img/`. Edit the script, never
@@ -228,11 +214,9 @@ touches `params.version`, that ledger, and the checksums in
   local homepage layout, landing runtime, search dialog, or footer override.
 - Keep local layout overrides minimal and list any new one in `README.md` with a
   concrete reason it cannot be expressed through OINK configuration or data.
-  `layouts/_partials/pgx/content-section.html` is the only landing extension: it
-  wraps a section in the theme's `.td-content` scope and then calls the theme's
-  own section partial, because OINK styles its content components only inside
-  that scope. Select it with `partial: pgx/content-section` in landing data;
-  never reimplement a section.
+  The `pgx/download-hero` partial groups the release manifest by platform and
+  format. The `pgx/content-section` partial wraps the theme's installation tabs
+  in `.td-content` for code-block styling.
 - The install matrix, its commands, and its asset digests come from
   `data/download/pg-exporter.yaml`, which the `download` landing section and the
   `download` shortcode both read. Only a `pinned` channel may interpolate

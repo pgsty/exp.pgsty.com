@@ -21,7 +21,7 @@ overview; the actual pages are `/start/`, `/install/`, `/deploy/`, `/config/`,
 content/
   docs/_index.md              # documentation overview
   intro.md                    # architecture and execution model
-  start.md                    # landing page: first working scrape
+  start.md                    # quick-start manual for the first scrape
   download.md                 # landing page: choose an installation method
   install.md                  # packages, archives, containers, source
   compatibility.md            # target and artifact matrix
@@ -39,11 +39,10 @@ content/
   release/vX.Y.Z.md      # one post per Git tag
 ```
 
-`/start/` and `/download/` are OINK landing pages rather than manual pages:
-their front matter carries `layout: landing` plus a `landing:` key, and the
-sections come from `data/landing/<key>/<lang>.yaml`. Their Markdown bodies are
-never rendered; they exist because OINK's offline index skips a page with no
-raw content, and both pages are navigation entries readers search for.
+`/start/` uses the documentation sidebar and page outline. Both translations
+keep the same section IDs for links to individual steps. The `/download/`
+landing page takes its sections from `data/landing/download/<lang>.yaml`
+and its offline search summary from the Markdown body.
 
 Every English `.md` page has a `.zh.md` peer. Blog content stays under
 `content/blog/`, but its public URL drops the `blog` component: for example,
@@ -74,12 +73,12 @@ print/Markdown outputs, content components, and footer. PG Exporter fills those
 theme surfaces through configuration and content:
 
 - `data/home/en.yaml` and `data/home/zh.yaml`: bilingual OINK homepage sections
-- `data/landing/download/{en,zh}.yaml` and `data/landing/start/{en,zh}.yaml`: the two landing pages
-- `data/download/pg-exporter.yaml`: the install channels and release assets both landing pages and the `download` shortcode read
+- `data/landing/download/{en,zh}.yaml` supplies the download page copy.
+- `data/download/pg-exporter.yaml` supplies install channels and release assets to the download page and shortcode.
 - `data/footer/en.yaml` and `data/footer/zh.yaml`: bilingual OINK footer data
 - `data/home/metrics.yaml`: traceability ledger for product facts repeated in page data
 - `assets/scss/_variables_project.scss`: supported brand design tokens
-- `assets/scss/_styles_project.scss`: narrow-screen anchor-offset correction, and one gap between a download tab's glyph and its label
+- `assets/css/project.css` styles the download page and adjusts narrow-screen anchor offsets.
 - `layouts/_partials/pgx/content-section.html`: content scope for landing sections that carry authored content
 - `layouts/404.html`: deterministic OINK-partial composition for the bilingual 404 output
 - `layouts/robots.txt`: environment-aware crawler policy
@@ -92,21 +91,16 @@ bilingual latest-release command and the shared page actions. The documentation
 overview uses the native `{.cards}` link-list form; the manuals use the `tabs`
 component, enhanced code blocks, and native `filetree` fences.
 
-`/download/` and `/start/` are composed from OINK's landing sections, so neither
-page needs a bespoke template, stylesheet, or runtime. `/download/` is
-deliberately short — hero, install matrix, where to go next — because the matrix
-already answers the question the page exists for; it is the theme's `download`
-section reading `data/download/pg-exporter.yaml`, which is also where the
-release assets table and its SHA-256 digests come from. `/start/` is the longer
-one: an overview `steps` row, four `markdown` procedure sections carrying the
-fragment ids other pages link to, a `code-plate` showing a healthy first scrape,
-and a `faq` for connection errors and missing metrics.
+On `/download/`, `layouts/_partials/pgx/download-hero.html` groups release
+files by operating system, package format, and CPU. It uses OINK's checksum
+parser to build the direct links from the same manifest as the asset table.
+The native OINK download section below it supplies installation tabs, copyable
+commands, and individual SHA-256 digests.
 
 Page comments come from GitHub Discussions on this repository through giscus,
 in the Announcements category, with one thread per page path so an English page
-and its Chinese peer stay separate. They render wherever OINK renders a page end
-— documentation, blog, and section indexes — and therefore not on the three
-landing pages; front matter `comments: false` opts a page out. The frame is
+and its Chinese peer stay separate. They render at the end of manuals, blog
+posts, and section indexes. Front matter `comments: false` opts a page out. The frame is
 lazy, so reading a page requests nothing from `giscus.app` until the reader
 reaches the end of it.
 
@@ -131,11 +125,10 @@ There is no local homepage, footer, search, or download layout. The pinned OINK
 module supplies those implementations; the sibling checkout provides the latest
 theme during local migration QA.
 
-Two project-style rules exist. The first restores the theme's own full navbar
-offset below the `md` breakpoint, because the OINK shell otherwise places
-deep-linked manual headings behind its 56px sticky mobile subnav. The second
-adds the missing gap between a download tab's Font Awesome glyph and the channel
-name it precedes. Neither is exposed through theme configuration.
+The download styles use the active OINK palette. At narrow widths the platform
+cards stack above the install commands. The site also restores the full navbar
+offset below the `md` breakpoint so a deep-linked manual heading clears the
+56px sticky mobile subnav.
 
 `layouts/_partials/pgx/content-section.html` is a landing-section wrapper, not a
 copy of one. OINK styles its content components — the enhanced code block above
@@ -161,35 +154,24 @@ variables first.
 
 ## Authoritative sources
 
-The working product contract comes from the current
-[`pgsty/pg_exporter`](https://github.com/pgsty/pg_exporter) source and the latest
-stable release artifacts. The original module manuals are maintained at:
+The bilingual product manuals, landing data, design records and release notes
+are authored under `docs/` in [pgsty/pg_exporter](https://github.com/pgsty/pg_exporter).
+Use that working tree for content changes. This checkout also builds the
+published site. Apply the corresponding files from the source repository when
+preparing it for publication.
 
-- English: `~/pgsty/pigsty.io/content/docs/pg_exporter`
-- Chinese: `~/pgsty/pigsty.cc/content/docs/pg_exporter`
+The [English](https://exp.pgsty.com/docs/) and [Chinese](https://exp.pgsty.com/zh/docs/)
+manuals describe the stable release. Use the exact source tag and release
+artifacts for behavior. Pigsty documents its own service configuration,
+playbooks, and target registration in the [English PGSQL module](https://pigsty.io/docs/pgsql/monitor/)
+and [Chinese PGSQL module](https://pigsty.cc/docs/pgsql/monitor/).
 
-The [Design Records](https://exp.pgsty.com/design/) are authoritative for why a
-decision was made and what alternatives were rejected. Their visible status
-blocks prevent an implemented-but-unreleased or superseded design from
-overriding current manuals and release artifacts. New design guidance is
-written here in bilingual form; the source repository keeps only short links
-to the canonical article.
-
-Use `bin/sync_pg_exporter_content.py` to import the four upstream manual pages,
-rewrite their links for this standalone site, and split the combined release
-history into one bilingual article per Git tag:
-
-```bash
-python3 bin/sync_pg_exporter_content.py \
-  --pigsty-io ~/pgsty/pigsty.io/content/docs/pg_exporter \
-  --pigsty-cc ~/pgsty/pigsty.cc/content/docs/pg_exporter \
-  --output content
-```
-
-The standalone pages in this repository add architecture, compatibility,
-security, troubleshooting, collector inventory, development, and release-history
-corrections. Do not overwrite them with old content from the former demo site.
-`start` is not imported: the Quick Start is a site-authored landing page.
+The former Pigsty manual URLs redirect to the matching language here.
+On the seven destinations, `layouts/_partials/hooks/body-end.html` loads
+`assets/js/pigsty-bookmarks.js` to resolve renamed sections and old print
+bookmarks. It checks the current page's headings before following a legacy link.
+`bin/sync_pg_exporter_content.py` is an archival converter for historical
+checkouts. Use a scratch output directory to inspect an old edition.
 
 ## Generated images
 
