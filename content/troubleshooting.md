@@ -92,13 +92,13 @@ Check, in order:
 5. `.pgpass` mode `0600`, hostname match, and the actual runtime user's HOME.
 6. TLS CA path, hostname, and `sslmode`.
 7. Connection limit on the monitoring role and server-wide connection exhaustion.
-8. `--connect-timeout`: the default is 100 ms for connection and metadata probes. Increase it if normal network latency exceeds this budget.
+8. Each metadata precheck and health probe defaults to 100 ms (`--connect-timeout`). For a slow connection handshake, set `connect_timeout` in the database URL, in seconds.
 
 After diagnosis, restore `--log.level=info` and restart the service.
 
 The packaged service runs as `prometheus`; testing as your shell user can therefore succeed while the service fails.
 
-Non-blocking startup is normal: while the target is unavailable, the HTTP server remains up and the background probe retries. Use `--fail-fast` only when the orchestrator should treat initial database unreachability as a process startup failure.
+The exporter checks the target once before opening the HTTP listener. By default, it starts serving HTTP even if that check fails. Health probes and subsequent scrapes retry. Use `--fail-fast` when initial failure should stop the process. To check connectivity once and exit, use `--explain --fail-fast`.
 
 ## Metrics Are Missing {#metrics-are-missing}
 
@@ -139,9 +139,12 @@ Run the collector SQL manually as the monitoring user in the same database. Pres
 
 ## Scrapes Are Slow or Time Out {#scrapes-are-slow-or-time-out}
 
-Since v1.6.0, at most two metrics requests are admitted across collection, waiting, and response writing. Collection is serial; the second request waits within its remaining budget, and further requests receive HTTP 503. The budget is 30 seconds, shortened by a valid positive finite `X-Prometheus-Scrape-Timeout-Seconds` header. A canceled waiter executes no SQL.
+For an HTTP 503 from `/metrics`, use `curl -i` to read the response body. Since v1.6.0, the handler returns one of two messages when the connection still permits a response.
 
-Cancellation stops work before the next collector or database. A started collector with a positive timeout finishes its predicate chain and main SQL within their shared deadline and caches the result normally. A negative timeout removes that deadline: the query then follows request cancellation. An interrupted collection returns 503 if the connection still permits a response. Driver/network delays mean these deadlines are not hard wall-clock limits; configure the DSN `connect_timeout` for connection handshakes.
+- `exporter busy; retry later` means both request slots are occupied. Collection is serial. A request waiting for collection or still writing its response also holds a slot. Check for overlapping scrapers or slow clients.
+- `scrape canceled or timed out` means the client canceled the request or its budget expired. The default budget is 30 seconds. A shorter, positive, finite `X-Prometheus-Scrape-Timeout-Seconds` header takes precedence. A request canceled while waiting runs no SQL.
+
+Cancellation stops work before the next collector or database. A collector already running with a positive timeout shares one deadline across its predicates and main SQL and caches the result normally. With a negative timeout, its queries follow request cancellation. Driver and network delays can extend elapsed time. Use the DSN `connect_timeout` for connection handshakes.
 
 An interrupted pass does not increment `pg_exporter_scrape_error_count` or `pg_exporter_server_scrape_error_count`; its summary log is INFO `interrupted`. Query errors and fatal-query ERROR logs remain observable. A real failure coinciding with request cancellation can therefore be omitted from these two pass counters. Without request cancellation, connection/precheck failures and fatal query failures, including their own timeouts, retain their error accounting. Non-fatal failures remain query-level errors.
 
@@ -169,6 +172,8 @@ curl -i -X POST http://127.0.0.1:9630/reload
 - `200`: the new configuration passed validation and was loaded; the next scrape will rebuild the collection plans.
 - `500`: the response contains the parse, schema, label-conflict, or config-path error. The old active query set remains in place.
 - `405`: use GET or POST; POST is recommended.
+
+If a directory reload returns 200 but collector metrics disappear, check for `.yml` or `.yaml` files directly inside the configured directory. A directory with no such files loads zero configured collectors. If YAML files are present but yield no valid collector definitions, reload returns 500 and keeps the previous configuration. If only some collectors disappear, look for `skip config` warnings in the log.
 
 Restart the service after changing the target URL, listen address, logging, namespace, discovery flags, or the path passed to `--web.config.file`. Exporter-toolkit reads the contents of that web configuration file dynamically; certificate or Basic Auth changes at the same path do not use `/reload`.
 

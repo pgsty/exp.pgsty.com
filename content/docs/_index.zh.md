@@ -10,7 +10,7 @@ search_keywords: [pg_exporter, PostgreSQL 监控, PgBouncer, Prometheus, 指标�
 search_boost: 1.6
 ---
 
-PG Exporter 为 Prometheus 采集 PostgreSQL 与 PgBouncer 指标。本文档对应 **[v{{< param version >}}](https://github.com/pgsty/pg_exporter/releases/tag/v{{< param version >}})**。
+PG Exporter 为 Prometheus 采集 PostgreSQL 与 PgBouncer 指标。你可以在[项目首页](/zh/)查看架构图。本文档对应 **[v{{< param version >}}](https://github.com/pgsty/pg_exporter/releases/tag/v{{< param version >}})**。
 
 ## 从这里开始 {#start-here}
 
@@ -44,4 +44,16 @@ PG Exporter 为 Prometheus 采集 PostgreSQL 与 PgBouncer 指标。本文档对
 
 在 Windows/Linux 上按 {{< kbd "Ctrl" "K" >}}，或在 macOS 上按 {{< kbd "⌘" "K" >}} 打开搜索。
 
-源码与问题反馈位于 [pgsty/pg_exporter](https://github.com/pgsty/pg_exporter)。
+## 在线演示 {#live-demo}
+
+选择一个 PostgreSQL 实例，就能查看它的抓取耗时、采集器错误和缓存命中情况。[打开 PGSQL Exporter 仪表盘](https://demo.pigsty.cc/ui/d/pgsql-exporter)
+
+## 社区与支持 {#community-and-support}
+
+使用问题可在 [GitHub Discussions](https://github.com/pgsty/pg_exporter/discussions) 讨论，程序缺陷可在 [Issues](https://github.com/pgsty/pg_exporter/issues) 报告。
+
+### 许可证 {#license}
+
+PG Exporter 软件采用 [Apache License 2.0](https://github.com/pgsty/pg_exporter/blob/main/LICENSE)，本站原创文档采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+
+部署与采集器指南中的部分示例改编自 [Pigsty 项目文档](https://pigsty.cc/docs/about/license/)。

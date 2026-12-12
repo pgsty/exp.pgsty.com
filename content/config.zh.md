@@ -24,17 +24,19 @@ PG Exporter 按以下顺序搜索配置：
 目录模式说明：
 
 - 仅加载该目录下的 `.yml` / `.yaml` 文件（非递归）
-- 按文件名字典序合并；同名采集器以后加载者覆盖先前定义
-- 若其他文件提供了有效采集器，加载器会跳过无效文件并记录警告。目录中有 YAML 文件但没有有效采集器定义时，加载失败
+- 按文件名字典序加载。后面的文件若使用相同的顶层键，会替换该采集器分支的完整定义
+- 没有 YAML 文件的目录会成功加载零个采集器。目录中有 YAML 文件时，至少要有一个文件提供有效采集器，其余无效文件会被跳过并记录警告。重载时也采用此规则
 - 选中的文件或目录就是完整配置，不会叠加其他标准路径。显式指定的路径加载失败时不会回退
+
+同一文件中的所有分支应写在一个 YAML 文档里。用 `---` 分隔多个文档时，PG Exporter 仅读取第一个。同一映射中出现重复键会使该文件无效。加载器会忽略未知字段，因此可选字段拼错也可能通过 `--dry-run`。
 
 ## 简单的 Gauge 采集器 {#simple-gauge-collector}
 
-先按[快速上手](/zh/start/#run-and-verify)设置包含目标和凭据的 `PG_EXPORTER_URL`。将下列内容保存为 `connections.yml`；它导出连接总数及各状态的连接数。
+将下面的 PostgreSQL 10+ 采集器保存为 `connections.yml`。它统计整个实例的客户端连接数，并排除执行查询的连接。`pg_stat_activity` 已覆盖所有数据库，因此加上 `tags: [cluster]`，只在主连接上执行。连接地址 `PG_EXPORTER_URL` 的设置见[快速上手](/zh/start/#run-and-verify)。
 
 ```yaml
 pg_connections:
-  desc: "实例连接数"
+  desc: "实例客户端连接数"
   query: |
     SELECT
       count(*) as total,
@@ -42,11 +44,12 @@ pg_connections:
       count(*) FILTER (WHERE state = 'idle') as idle,
       count(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction
     FROM pg_stat_activity
-    WHERE pid != pg_backend_pid()
+    WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+  min_version: 100000
   tags: [cluster]
   ttl: 1
   metrics:
-    - total: {usage: GAUGE, description: "总连接数"}
+    - total: {usage: GAUGE, description: "客户端连接总数"}
     - active: {usage: GAUGE, description: "活跃连接数"}
     - idle: {usage: GAUGE, description: "空闲连接数"}
     - idle_in_transaction: {usage: GAUGE, description: "事务中空闲连接数"}
@@ -63,6 +66,15 @@ pg_exporter --config=./connections.yml
 
 ```bash
 curl -fsS http://127.0.0.1:9630/metrics | grep '^pg_connections_'
+```
+
+例如，其余客户端中有 1 个活跃连接、4 个空闲连接，还有 1 个处于 `idle in transaction (aborted)` 状态，总数为 6。
+
+```text
+pg_connections_active 1
+pg_connections_idle 4
+pg_connections_idle_in_transaction 0
+pg_connections_total 6
 ```
 
 此文件只包含示例采集器。要在默认指标上增加自己的指标，见[自定义采集器](#custom-collectors)。
@@ -159,7 +171,7 @@ query: |
 
 ### 指标类型 {#metric-types}
 
-将每个结果列声明为数值、标签或忽略列。标量指标名为 `<采集器名称>_<列名>`。列的 `rename` 修改指标后缀或标签名；列的 `name` 修改用于查找 SQL 结果的源列名。
+在 `metrics` 中将 SQL 列映射为数值或标签，用 `DISCARD` 显式标记要忽略的列。SQL 额外返回的列不会生成时序。标量指标名为 `<采集器名称>_<列名>`。列的 `name` 指定要读取的 SQL 源列，`rename` 指定输出的指标后缀或标签名。
 
 | 用途          | 描述                                        | 示例     |
 |-------------|-------------------------------------------|--------|
@@ -274,9 +286,13 @@ max_version: 140000  # 低于 PostgreSQL 14.0
 
 ## 执行模型 {#execution-model}
 
-采集器按以下步骤工作：
+| 判断条件 | 何时求值 | 适用场景 |
+|:---|:---|:---|
+| [`min_version` / `max_version`](#version-compatibility) | 生成计划时 | 某个视图或列只在部分 PostgreSQL 版本中存在 |
+| [`tags`](#tag-system) | 生成计划时 | 目标必须是主库，或必须安装指定扩展 |
+| [`predicate_queries`](#predicate-queries) | 刷新采集结果时，可按各谓词的 TTL 复用判断结果 | 条件需要用 SQL 检查，例如当前数据库是否有分区表 |
 
-1. **规划**：首次抓取或计划失效后，检查目标类型、版本、标签和 `skip`，选中所有符合条件的分支。`/explain` 展示主连接的选中的采集器，调试日志记录分支被排除的原因。
+1. **规划**：首次抓取或计划失效后，检查目标类型、版本、标签和 `skip`，选中所有符合条件的分支。`/explain` 展示主连接上选中的采集器，调试日志记录分支被排除的原因。
 2. **采集**：缓存有效时返回缓存结果；到期后执行谓词和主查询，共用一个超时。完整结果转换成功后才输出指标。
 3. **处理失败**：普通采集器报错时不输出该组结果，并增加其查询错误计数。致命采集器报错后，停止该数据库的后续采集，并将该数据库本轮抓取记为失败。主连接目标失败时还会将 `pg_up` 设为 0，其他自动发现数据库仍可继续采集。
 
@@ -305,7 +321,9 @@ max_version: 140000  # 低于 PostgreSQL 14.0
 | `username:` | `username:monitor` | 仅使用特定用户时执行 |
 | `extension:` | `extension:pg_stat_statements` | 仅当扩展已安装时执行 |
 | `schema:` | `schema:public` | 仅当模式存在时执行 |
-| `not:` | `not:slow` | 当导出器没有该标签时执行 |
+| `not:` | `not:slow` | 排除通过 `--tag` 指定了自定义标签 `slow` 的服务器 |
+
+`not:` 只检查运维人员传入的标签列表。按主备角色筛选时使用 `primary` 或 `replica`，判断某扩展是否缺失可使用谓词查询。
 
 ### 自定义标签 {#custom-tags}
 
@@ -324,21 +342,19 @@ expensive_metrics:
 
 ## 谓词查询 {#predicate-queries}
 
-在执行主查询之前进行条件检查：
+下面的谓词检查当前数据库中是否存在分区表。
 
 ```yaml
 predicate_queries:
-  - name: "检查 pg_stat_statements"
+  - name: "检查是否有分区表"
+    ttl: 60
     predicate_query: |
-      SELECT EXISTS (
-        SELECT 1 FROM pg_extension
-        WHERE extname = 'pg_stat_statements'
-      )
+      SELECT EXISTS (SELECT 1 FROM pg_class WHERE relkind = 'p')
 ```
 
 每个谓词必须返回一个布尔类型列。一行 `true` 表示通过；`false`、NULL 或零行表示跳过主查询。多行结果、非布尔列或 SQL 错误会使采集器失败。所有谓词都通过后才执行主查询。
 
-给谓词添加 `ttl: 60`，可以缓存其通过或跳过结果 60 秒。默认值为 0，在主查询每次刷新时重新检查。错误不会写入谓词缓存。`--disable-cache` 不会绕过谓词缓存。
+采集器只在刷新时检查谓词。假设采集器的 TTL 为 300 秒，即使上例的谓词 TTL 只有 60 秒，一次跳过的结果也可以复用 300 秒。谓词 TTL 默认为 0，每次刷新都执行谓词 SQL。谓词缓存只保存通过或跳过的结果。`--disable-cache` 强制刷新采集器，谓词缓存仍按自己的 TTL 生效。
 
 ## 指标定义 {#metric-definition}
 
@@ -388,6 +404,8 @@ PG Exporter 自带预先组织好的采集器：
 
 ### 带标签的 Counter {#counter-with-labels}
 
+`pg_stat_user_tables` 只包含当前数据库的表，省略 `cluster` 后，自动发现会在每个监控库中执行此查询。每张表产生三个 Counter 和两个 Gauge，标签 `datname`、`schemaname`、`tablename` 共同区分不同库或模式中的同名表。
+
 ```yaml
 pg_table_stats:
   desc: "表统计信息"
@@ -416,7 +434,7 @@ pg_table_stats:
 
 ### 版本特定采集器 {#version-specific-collector}
 
-此示例使用 PostgreSQL 14–17 的列。PostgreSQL 18 将 WAL 耗时统计移入 `pg_stat_io`，内置 `pg_wal` 采集器为此提供了不同分支。
+此示例使用独立的键 `pg_wal_stats`，SQL 列别名沿用内置的 PostgreSQL 14–17 分支。例如，`wal_bytes AS bytes` 输出的指标名为 `pg_wal_stats_bytes`。
 
 ```yaml
 pg_wal_stats:
@@ -425,21 +443,23 @@ pg_wal_stats:
   max_version: 180000
   query: |
     SELECT
-      wal_records,
-      wal_bytes,
-      wal_buffers_full,
-      wal_write_time,
-      wal_sync_time
+      wal_records AS records,
+      wal_bytes AS bytes,
+      wal_buffers_full AS buffers_full,
+      wal_write_time AS write_time,
+      wal_sync_time AS sync_time
     FROM pg_stat_wal
   ttl: 10
   tags: [cluster]
   metrics:
-    - wal_records: {usage: COUNTER}
-    - wal_bytes: {usage: COUNTER}
-    - wal_buffers_full: {usage: COUNTER}
-    - wal_write_time: {usage: COUNTER, scale: 0.001}
-    - wal_sync_time: {usage: COUNTER, scale: 0.001}
+    - records: {usage: COUNTER}
+    - bytes: {usage: COUNTER}
+    - buffers_full: {usage: COUNTER}
+    - write_time: {usage: COUNTER, scale: 0.001}
+    - sync_time: {usage: COUNTER, scale: 0.001}
 ```
+
+如果要覆盖内置分支，请复制其完整定义，保留 `name: pg_wal` 和 SQL 列别名，让仪表盘继续收到 `pg_wal_bytes` 等标准指标。PostgreSQL 18 将 WAL 耗时统计移入 `pg_stat_io`。详见 [v1.6.1 的 WAL 分支](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0400-pg_wal.yml)与[指标迁移对照表](/zh/compatibility/#older-postgresql-metrics)。
 
 ### 扩展依赖采集器 {#extension-dependent-collector}
 
@@ -504,6 +524,18 @@ pg_exporter --explain --fail-fast --config=/etc/pg_exporter/
    `--explain` 只选择采集器，不执行其 SQL。
 
 软件包服务首次切换到此目录时，将 `/etc/default/pg_exporter` 中的 `PG_EXPORTER_CONFIG` 改为 `/etc/pg_exporter`，再重启服务。之后修改目录中的 YAML 文件，可用 `POST /reload` 重载。
+
+### Pigsty 管理的 PostgreSQL 节点 {#custom-collectors-in-pigsty}
+
+Pigsty 通过 Ansible 模板生成 `/etc/pg_exporter.yml`。将 `roles/pg_monitor/templates/pg_exporter.yml` 复制为模板搜索路径中的新文件，加入自己的采集器，再将新文件名填入配置清单的 [`pg_exporter_config`](https://pigsty.cc/docs/pgsql/param/#pg_exporter_config) 参数。
+
+模板变量 `ttl_fast`、`ttl_norm`、`ttl_slow`、`ttl_slowest` 默认依次为 1、10、60、300 秒，可通过 [`pg_exporter_cache_ttls`](https://pigsty.cc/docs/pgsql/param/#pg_exporter_cache_ttls) 设置。
+
+对目标集群执行 `pg_exporter` 标签，会重新生成配置并重启导出器。下例使用 `pg-test` 集群，标签说明见 [PGSQL 剧本](https://pigsty.cc/docs/pgsql/playbook/#pgsqlyml)。
+
+```bash
+./pgsql.yml -l pg-test -t pg_exporter
+```
 
 ### 条件指标 {#conditional-metrics}
 

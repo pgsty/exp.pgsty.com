@@ -9,8 +9,7 @@ sidebar_root_for: self
 sidebar_root_link_self: true
 toc_root: true
 outputs: [HTML, RSS, print, markdown]
-# The archive publishes the compact table form: 37 notes are for scanning, not
-# paging. `blog_index_toggle` keeps the row and card forms one control away.
+# Show the compact table by default and offer row and card views.
 blog_index: table
 blog_index_toggle: true
 # The whole section reads immersively: a hero opening drawn from the section
@@ -33,8 +32,8 @@ cascade:
   share: [x, linkedin, reddit, hackernews, telegram, weibo, email, copy]
 ---
 
-This archive covers all **37 repository tags**, from `v0.0.1` to `v{{< param version >}}`, with one English and Chinese note per version.
+This archive covers all **{{< param tagged_versions >}} repository tags**, from `v0.0.1` to `v{{< param version >}}`, with a release note in English and Chinese for each version.
 
-Of these versions, 35 have GitHub Releases; `v0.0.1` and `v0.0.5` have Git tags only. Dates use the release time, or the commit time for tag-only versions, in Asia/Shanghai (`UTC+08:00`).
+GitHub has published Releases for 36 versions. Dates use the Release publication time, or the tag commit time for `v0.0.1` and `v0.0.5`, which have tags only. All dates use Asia/Shanghai (`UTC+08:00`). The `v0.0.4` and `v0.1.0` Releases offer GitHub’s source archives but have no uploaded binaries. [Git tags](https://github.com/pgsty/pg_exporter/tags) · [GitHub Releases](https://github.com/pgsty/pg_exporter/releases)
 
 For current packages and installation commands, use [Downloads](/download/).

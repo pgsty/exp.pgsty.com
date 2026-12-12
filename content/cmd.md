@@ -33,7 +33,7 @@ PG Exporter selects the connection URL in this order:
 
 A higher-priority URL takes precedence over the URL file. If the file is selected, it must be readable and contain a nonempty valid URL. Malformed URL syntax, escaping, or query parameter names stop startup without logging the connection string.
 
-Explicit database identity follows `lib/pq`, including `dbname` and `database` query aliases. Auto-discovery replaces the path and removes both aliases before connecting to each discovered database, preserving credentials, TLS options, and special characters in the database name.
+Explicit database identity follows `lib/pq`, including the `dbname` and `database` query aliases. For each discovered database, the exporter sets the URL path to its name and removes both aliases and any `service=` parameter so they cannot override the new target. It preserves credentials and TLS options supplied in the URL, along with special characters in the database name.
 
 If the URL does not specify `sslmode`, PG Exporter adds `sslmode=disable`. The
 collector configuration is resolved independently: `--config`, then
@@ -73,9 +73,9 @@ YAML metrics. `--disable-intro` also hides `pg_up`, `pg_version`, and
 `--disable-cache` bypasses the main result cache; each predicate keeps its own
 configured cache.
 
-Set `--connect-timeout` above the target’s normal round-trip time. A value of zero
-or less uses 100 ms. Collector SQL uses its separate YAML `timeout`.
-Constant labels appear on exported series. Tags select eligible collectors.
+`--connect-timeout` applies to each metadata precheck operation and to the health probe. A nonpositive value uses 100 ms. Set the DSN `connect_timeout` (seconds) to bound connection establishment. Collector SQL uses the separate YAML `timeout` (seconds).
+
+`--label` adds constant labels to YAML and exporter self-metrics. Go, process, and HTTP-handler metrics keep their own labels. `--tag` selects eligible collectors.
 
 ## HTTP Flags {#http-flags}
 

@@ -15,9 +15,9 @@ PG Exporter 读取 PostgreSQL 或 PgBouncer 的统计信息，并将其转换为
 
 一个采集器由一条 SQL 查询及其 YAML 定义组成。YAML 定义告诉导出器如何将查询结果列转换为指标和标签。
 
-首次抓取时，导出器根据目标的版本、主备角色和已安装扩展选择采集器。PostgreSQL 数据库自动发现功能还可以连接同一实例内的其他数据库。
+导出器根据 PostgreSQL 的版本、主备角色和已安装扩展选择查询。例如，PostgreSQL 17 将检查点统计从 `pg_stat_bgwriter` 移到了 `pg_stat_checkpointer`。同一份采集器配置在 PostgreSQL 16 和 17 上会自动查询各自的视图。
 
-Prometheus 请求 `/metrics` 时，导出器执行选中的查询并返回指标。每个采集器可以缓存一段时间的结果，这段时间称为 TTL。TTL 到期前，后续抓取会复用缓存。
+每次请求 `/metrics` 时，导出器先检查目标。上述信息发生变化时，它会更新采集计划。每个采集器都可以在缓存有效期（TTL）内复用自己的查询结果。通过自动发现，还可以采集同一实例中其他数据库的指标。
 
 导出器提供 HTTP 指标端点，Prometheus 保存历史数据，Grafana 等仪表盘工具负责展示。
 
@@ -25,7 +25,7 @@ Prometheus 请求 `/metrics` 时，导出器执行选中的查询并返回指标
 
 内置采集器覆盖活动会话、复制、WAL、锁、事务、数据库对象及部分扩展，数据来自 PostgreSQL 监控视图和 PgBouncer 管理命令。[内置采集器](/zh/collectors/)列出了指标及所需权限。
 
-导出器也会报告自身状态。例如，`pg_up` 表示主数据库抓取是否完成且没有致命错误，`pg_version` 表示数据库版本，`pg_in_recovery` 表示主备角色。
+监控 PostgreSQL 时，`pg_up` 表示主连接数据库的抓取是否成功，`pg_version` 是数字形式的服务器版本号，`pg_in_recovery` 在备库为 `1`、在主库为 `0`。监控 PgBouncer 时，可通过 `pgbouncer_up` 和 `pgbouncer_version` 查看连接池本身的状态和版本。
 
 ## 自定义采集 {#customize-collection}
 

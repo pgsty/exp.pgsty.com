@@ -22,7 +22,9 @@ categories: [Reference]
 | `/` | GET | HTML page with a link to metrics |
 {.full-width}
 
-The table lists the intended methods. Only `/reload` explicitly rejects other methods. Unmatched paths reach the root page, so use the documented paths for probes.
+The table lists the intended methods. Only `/reload` explicitly rejects other methods. Use the exact paths for probes. A misspelled path can return the HTML root page with HTTP 200.
+
+On a host with the PIG CLI, run `pig pe list` to list the `pg_` metric families exposed at the default HTTP endpoint. `pig pe stat` reads `/stat`, and `pig pe reload` reloads collector configuration. [PIG CLI reference](https://pig.pgsty.com/pe/)
 
 ## Metrics Endpoint {#metrics-endpoint}
 
@@ -72,26 +74,26 @@ The default built-in prefix is `pg` for PostgreSQL and `pgbouncer` for PgBouncer
 | `pg_exporter_uptime` | Gauge | — | Seconds since exporter initialization |
 | `pg_exporter_scrape_total_count` | Counter | — | Collection passes |
 | `pg_exporter_scrape_error_count` | Counter | — | Passes where the main target had a connection or fatal collector error |
-| `pg_exporter_scrape_duration` | Gauge | — | Last complete collection duration, in seconds |
+| `pg_exporter_scrape_duration` | Gauge | — | Elapsed time of the last collection pass, in seconds, including an interrupted pass |
 | `pg_exporter_last_scrape_time` | Gauge | — | Unix timestamp at the end of the last collection |
 | `pg_exporter_server_scrape_duration` | Gauge | datname | Last database scrape duration, in seconds |
 | `pg_exporter_server_scrape_total_seconds` | Gauge | datname | Accumulated database scrape time, in seconds |
 | `pg_exporter_server_scrape_total_count` | Gauge | datname | Database collection passes |
 | `pg_exporter_server_scrape_error_count` | Gauge | datname | Database connection or fatal collector errors |
 | `pg_exporter_query_scrape_total_count` | Gauge | datname, query | Collector calls, including cache hits and predicate skips |
-| `pg_exporter_query_scrape_error_count` | Gauge | datname, query | Collector calls that reported an error |
-| `pg_exporter_query_scrape_hit_count` | Gauge | datname, query | Result-cache hits |
+| `pg_exporter_query_scrape_error_count` | Gauge | datname, query | Calls that returned an error, including reuse of a cached failure |
+| `pg_exporter_query_scrape_hit_count` | Gauge | datname, query | Calls served from the result cache without an error, including cached predicate skips |
 | `pg_exporter_query_scrape_metric_count` | Gauge | datname, query | Samples in the current collector result |
 | `pg_exporter_query_scrape_duration` | Gauge | datname, query | Last actual execution duration, in seconds; retained on cache hits |
-| `pg_exporter_query_scrape_predicate_skip_count` | Gauge | datname, query | Calls skipped by a false, NULL, or empty predicate result |
-| `pg_exporter_query_cache_ttl` | Gauge | datname, query | Remaining result-cache lifetime, in seconds |
+| `pg_exporter_query_scrape_predicate_skip_count` | Gauge | datname, query | Calls skipped by a false, NULL, or empty predicate result, including cached skips |
+| `pg_exporter_query_cache_ttl` | Gauge | datname, query | Seconds of cache life remaining when the database was last collected |
 {.full-width .wide .expand}
 
 Configured constant labels are added to these series. On `pg_exporter_build_info`, the reserved `version`, `revision`, `branch`, `builddate`, `goversion`, `goos`, and `goarch` values take precedence over user labels. Invalid labels on per-database or per-query internal samples are warned about and skipped instead of causing a panic. Cumulative per-database and per-query counts are exposed as Gauges. Query statistics reset when the server is replanned, including after a reload. Database statistics reset when its connection object is recreated.
 
 `--disable-intro` hides all built-in metrics in this table, including `pg_up`. YAML metrics, Go/process metrics, and HTTP health checks remain available.
 
-During interruption, `pg_up` preserves the previous main-target availability, or 1 if this pass completed its precheck. If the very first precheck is interrupted before success, it remains 0 until a later successful scrape. Child-database interruptions follow the same per-server rule and do not increment the main-target error counter.
+During interruption, `pg_up` preserves the previous main-target availability, or 1 if this pass completed its precheck. On the first scrape, that previous state comes from the startup precheck. Child-database interruptions follow the same per-server rule and do not increment the main-target error counter.
 
 ## Health Checks {#health-checks}
 
@@ -171,7 +173,7 @@ backend pg_replicas
   server pg2 10.0.0.2:5432 check port 9630 inter 3000 fall 2 rise 2
 ```
 
-Use `/read` instead of `/replica` to send read traffic to either role.
+Use `/read` to send read traffic to either role. In Pigsty’s default services, HAProxy checks the Patroni REST API on port 8008. See [PostgreSQL services in Pigsty](https://pigsty.io/docs/pgsql/service/).
 
 ## Operational Endpoints {#operational-endpoints}
 
@@ -202,6 +204,23 @@ curl -fsS http://127.0.0.1:9630/metrics >/dev/null
 curl -fsS http://127.0.0.1:9630/explain
 ```
 
+On a PostgreSQL primary, the bundled configuration includes this entry.
+
+```text
+##
+# SYNOPSIS
+#       pg.pg_primary_only_*
+#
+# DESCRIPTION
+#       PostgreSQL basic information (on primary)
+#
+# OPTIONS
+#       Tags       [cluster, primary]
+#       TTL        1
+```
+
+`pg_primary_only` is the selected YAML branch. Its metrics use the `pg` prefix, as in `pg_timestamp`. `TTL 1` allows scrapes to reuse the result for one second.
+
 This endpoint does not run PostgreSQL `EXPLAIN`, evaluate predicates, list rejected branches, or include discovered-database plans. Use debug logs for branch rejection reasons. To inspect a different database’s plan, run `pg_exporter --explain --fail-fast --url=...` against that database.
 
 ### GET /stat {#get-stat}
@@ -212,13 +231,25 @@ Returns a plain-text table for collectors selected for the main target:
 curl -fsS http://127.0.0.1:9630/stat
 ```
 
+Two rows from a first scrape of PostgreSQL 18.7 with the v1.6.1 default configuration:
+
 ```text
 name                     total      hit        error      skip       metric     ttl/s  duration/ms
-pg                       12         0          0          0          15         1      4.231000
-pg_db                    12         11         0          0          28         0      0.153000
+pg                       1          0          0          0          15         1      0.596459
+pg_db                    1          0          0          0          148        10     4.563542
 ```
 
-`total` counts collector calls, `hit` counts cache hits, `error` counts failed calls, and `skip` counts predicate skips. `metric` is the current sample count. `ttl/s` is remaining cache lifetime, truncated to an integer. `duration/ms` is the last actual execution time. Use the `pg_exporter_query_*` metrics to compare all discovered databases.
+| Column | Meaning |
+|:---|:---|
+| `total` | Collector calls since the plan was built, including cache hits and predicate skips |
+| `hit` | Successful calls served from the result cache |
+| `error` | Calls that returned an error, including cached errors. The exporter log records the cause |
+| `skip` | Calls skipped because a predicate returned false, NULL, or zero rows. Reusing a skipped result counts toward both `hit` and `skip` |
+| `metric` | Number of samples in the current result |
+| `ttl/s` | Whole seconds of cache life remaining at the last collection. Reading `/stat` again shows the same value until another collection or replan |
+| `duration/ms` | Last refresh duration in milliseconds, including predicate checks. Cache hits retain this value |
+
+To compare databases, use the `datname` label on `pg_exporter_query_*`. The `query` label and the `name` column in `/stat` use the collector’s `name` (for example, `pg_db`). If two active branches use that name in the same database, they share these statistics. Use `/explain` to identify the branch keys.
 
 ### GET /version {#get-version}
 

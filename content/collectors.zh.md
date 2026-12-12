@@ -15,6 +15,19 @@ PG Exporter v{{< param version >}} 在 [`config/`](https://github.com/pgsty/pg_e
 
 升级 PostgreSQL 或替换采集器配置前，请核对[指标兼容性与迁移对照表](/zh/compatibility/#metric-compatibility)。其中区分 v1.5.0 的标签／状态修正、PG19 的新增指标与语义变化、较早 PostgreSQL 版本已移除的指标，并提供避免告警因时序缺失而静默的检查方法。
 
+## 从仪表盘查到原始指标 {#find-a-metric}
+
+Pigsty 的 PGSQL Database 仪表盘用 `pg:db:xact_commit_rate1m` 显示所选数据库每秒提交的事务数。在 Pigsty 指标词典里查这个名字，可以找到记录规则 `rate(pg_db_xact_commit[1m])`。Pigsty 的 `vmalert` 计算这条规则，并将结果写入 VictoriaMetrics。[PGSQL Database 仪表盘](https://pigsty.cc/docs/pgsql/dashboard/database/pgsql-database/) · [记录指标索引](https://pigsty.cc/docs/pgsql/metric/#记录指标索引)
+
+在 exporter 所在主机上筛选 `/metrics`，即可看到原始计数器的说明、类型和当前样本。
+
+```bash
+curl -fsS http://127.0.0.1:9630/metrics |
+  grep -E '^(# (HELP|TYPE) )?pg_db_xact_commit[ {]'
+```
+
+v1.6.1 的 `pg_db` 采集器从 `pg_stat_database.xact_commit` 读取各数据库累计提交的事务数，用 `datname` 标明库名。仪表盘选择实例时用的 `ins` 标签由 Pigsty 在抓取时添加。[v1.6.1 采集器定义](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0610-pg_db.yml#L4-L27)
+
 ## 编号分区 {#numbering-map}
 
 | 范围 | 领域 | 典型范围 |
@@ -38,7 +51,7 @@ PG Exporter v{{< param version >}} 在 [`config/`](https://github.com/pgsty/pg_e
 |:---|:---|:---|
 | [`0000-doc.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0000-doc.yml) | 配置参考 | YAML 模式与采集器编写指南，不包含可执行采集器 |
 | [`0110-pg.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0110-pg.yml) | `pg` | 实例基础信息，区分主库与从库分支 |
-| [`0120-pg_meta.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0120-pg_meta.yml) | `pg_meta` | 集群元数据；PG13+ 包含 `primary_conninfo` |
+| [`0120-pg_meta.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0120-pg_meta.yml) | `pg_meta` | 集群元数据。PG13+ 的 `primary_conninfo` 标签包含上游连接设置，见[凭据处理](/zh/security/#protect-configuration-files)。 |
 | [`0130-pg_setting.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0130-pg_setting.yml) | `pg_setting` | 共享参数与容量上限 |
 | [`0210-pg_repl.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0210-pg_repl.yml) | `pg_repl` | 复制发送端统计 |
 | [`0220-pg_sync_standby.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0220-pg_sync_standby.yml) | `pg_sync_standby` | 同步备库状态 |
@@ -58,7 +71,7 @@ PG Exporter v{{< param version >}} 在 [`config/`](https://github.com/pgsty/pg_e
 | [`0360-pg_recovery.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0360-pg_recovery.yml) | `pg_recovery`, `pg_recovery_prefetch` | 备库恢复与恢复预取统计 |
 | [`0370-pg_recovery_state.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0370-pg_recovery_state.yml) | `pg_recovery_state` | PG19 备库 `pg_stat_recovery` 恢复状态 |
 | [`0380-pg_slru.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0380-pg_slru.yml) | `pg_slru` | PG13+ SLRU 缓存统计 |
-| [`0390-pg_shmem.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0390-pg_shmem.yml) | `pg_shmem` | 共享内存分配；默认禁用，要求 `schema:monitor` |
+| [`0390-pg_shmem.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0390-pg_shmem.yml) | `pg_shmem` | PG13+ 共享内存分配，默认禁用。需要 `monitor` 模式及辅助函数 `monitor.pg_shmem()` 的执行权限。 |
 | [`0400-pg_wal.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0400-pg_wal.yml) | `pg_wal` | PG14+ WAL 统计；PG19 增加全页写字节计数 |
 | [`0410-pg_activity.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0410-pg_activity.yml) | `pg_activity` | 按数据库与状态统计后端连接 |
 | [`0420-pg_wait.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0420-pg_wait.yml) | `pg_wait` | 按等待事件类型统计后端等待 |
@@ -74,15 +87,15 @@ PG Exporter v{{< param version >}} 在 [`config/`](https://github.com/pgsty/pg_e
 | [`0540-pg_backup.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0540-pg_backup.yml) | `pg_backup` | PG13+ 基础备份进度 |
 | [`0610-pg_db.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0610-pg_db.yml) | `pg_db` | 各数据库统计；PG18+ 并行工作进程计数 |
 | [`0620-pg_db_confl.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0620-pg_db_confl.yml) | `pg_db_confl` | 备库数据库冲突计数 |
-| [`0640-pg_pubrel.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0640-pg_pubrel.yml) | `pg_pubrel` | 发布与发布关系数量 |
+| [`0640-pg_pubrel.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0640-pg_pubrel.yml) | `pg_pubrel` | 按数据库和发布统计表条目，仅在发布包含表时输出 |
 | [`0650-pg_subrel.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0650-pg_subrel.yml) | `pg_subrel` | 按状态汇总订阅关系 |
 | [`0660-pg_vacuum_score.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0660-pg_vacuum_score.yml) | `pg_vacuum_score` | PG19 主库 `pg_stat_autovacuum_scores` 自动清理评分摘要 |
-| [`0700-pg_table.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0700-pg_table.yml) | `pg_table` | 每表统计；PG18+ 维护时间与新页面更新计数 |
+| [`0700-pg_table.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0700-pg_table.yml) | `pg_table` | 表级统计。PG16+ 增加跨堆页更新计数，PG18+ 增加清理与分析的累计耗时。 |
 | [`0710-pg_index.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0710-pg_index.yml) | `pg_index` | 每索引统计 |
 | [`0720-pg_func.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0720-pg_func.yml) | `pg_func` | 函数执行统计 |
 | [`0730-pg_seq.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0730-pg_seq.yml) | `pg_seq` | 序列指标 |
 | [`0740-pg_relkind.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0740-pg_relkind.yml) | `pg_relkind` | 按关系类型统计对象数量 |
-| [`0750-pg_defpart.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0750-pg_defpart.yml) | `pg_defpart` | 默认分区元组数量 |
+| [`0750-pg_defpart.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0750-pg_defpart.yml) | `pg_defpart` | 每库按 `pg_class.reltuples` 的估算行数从高到低，最多返回 64 个默认分区 |
 | [`0810-pg_table_size.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0810-pg_table_size.yml) | `pg_table_size` | 每表大小；在超大模式中可能较慢 |
 | [`0820-pg_table_bloat.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0820-pg_table_bloat.yml) | `pg_table_bloat` | 默认禁用；要求辅助视图 `pg_table_bloat` |
 | [`0830-pg_index_bloat.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0830-pg_index_bloat.yml) | `pg_index_bloat` | 默认禁用；要求辅助视图 `pg_index_bloat` |
@@ -152,9 +165,9 @@ v1.5.0 配置修正了订阅身份与接收器状态。替换旧采集器配置�
 
 每对象和每查询采集器是主要的基数来源。在大规模环境中启用前重点检查：
 
-- `pg_table`、`pg_index`、`pg_func`、`pg_seq` 会为每个对象产生一组或多组时序。
-- `pg_query` 从 `pg_stat_statements` 中按调用次数选择最多 128 组语句。查询 ID 会随时间变化。
-- `pg_table_size`、`pg_table_bloat`、`pg_index_bloat` 在关系很多时可能成本较高。
+- 每个数据库中，`pg_table` 按 `relpages` 取最多 256 个关系，`pg_index` 按 `idx_tup_read` 取最多 512 个索引，`pg_func` 按总耗时取最多 128 个带模式名的函数名，同一模式的重载函数合并统计。`pg_seq` 最多返回 128 个序列，查询未指定顺序。
+- `pg_query` 先筛选 `pg_stat_statements` 中 `userid != 10` 且 `calls > 4` 的记录，再按数据库和查询 ID 分组，按调用次数降序取最多 128 组。
+- `pg_table_size` 在每个数据库中按总大小返回最多 256 张普通表。两个可选膨胀查询分别按表或索引的总字节数从大到小排序，各返回最多 64 行。行数上限约束输出规模，计算和排序仍可能耗时。
 - 等待事件采样依赖扩展，并可能产生随负载变化的维度。
 
 用 `ttl` 控制高开销 SQL 的执行频率，按实测耗时设置 `timeout`。抓取超时需要容纳所有采集器和自动发现数据库的完整采集过程。变更前后比较 `pg_exporter_scrape_duration` 和时序数量。

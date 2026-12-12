@@ -1,19 +1,46 @@
 ---
 title: "生产部署"
 linkTitle: "部署指南"
-description: "使用 systemd、Docker 或 Kubernetes 运行 pg_exporter 并接入 Prometheus"
+description: "使用 Pigsty、systemd、Docker 或 Kubernetes 部署 PG Exporter，监控本机或远端数据库"
 weight: 50
 icon: fa-solid fa-server
 categories: [参考]
 ---
 
-先[安装软件包](/zh/install/)、创建监控角色，再选择下文的 systemd、Docker 或 Kubernetes 部署方式。启动后检查 `/metrics`，并将 exporter 接入 Prometheus。
+每个 exporter 进程监控一个 PostgreSQL 或 PgBouncer 实例。可按数据库主机的访问权限选择部署方式。
 
-[命令参考](/zh/cmd/)列出参数、环境变量、默认值与优先级。命令行设置优先于对应的环境变量；日志、动作与 exporter-toolkit Web 参数只提供命令行形式。采集 SQL 与指标定义使用 [YAML 配置](/zh/config/)。
+- 在 **Pigsty PGSQL 节点** 上，通过 Pigsty 配置清单管理[导出器服务](#pigsty)。如果是已有集群，且具备 SSH 和 sudo 权限，先准备监控角色，再按[监控现有集群](https://pigsty.cc/docs/pgsql/monitor/#监控现有集群)的说明仅执行监控任务。
+- **独立部署** 时，先[安装 PG Exporter](/zh/install/) 并创建[监控角色](#create-the-monitoring-user)。可以在数据库主机上用 [systemd](#systemd-deployment-rpmdeb-packages) 管理进程，也可以用 [Docker](#docker-deployment) 或 [Kubernetes](#kubernetes-deployment) 运行。
+- 监控 **远端 PostgreSQL 或 RDS** 时，如果只有数据库账号，可在能访问目标库的监控主机上运行 exporter，通过 [TLS](#tls-for-the-database-connection) 连接。主机和 PgBouncer 指标需要单独接入。使用 Pigsty 时，参见[监控 RDS](https://pigsty.cc/docs/pgsql/monitor/#监控rds)。
+
+## Pigsty {#pigsty}
+
+Pigsty v4.6.0 随附 PG Exporter v1.6.1。PGSQL 剧本按配置清单中的开关启动服务。两个服务使用同一个 `pg_exporter` 二进制，操作系统用户由 `pg_dbsu` 指定，默认为 `postgres`。[Pigsty v4.6.0 发布说明](https://pigsty.cc/docs/about/release/#v460) · [PGSQL 剧本](https://pigsty.cc/docs/pgsql/playbook/#pgsqlyml)
+
+| 设置 | PostgreSQL | PgBouncer |
+|:---|:---|:---|
+| systemd 服务 | `pg_exporter` | `pgbouncer_exporter` |
+| 启用条件 | `pg_exporter_enabled` | 同时启用 `pgbouncer_enabled` 和 `pgbouncer_exporter_enabled` |
+| 监听端口 | `pg_exporter_port`（9630） | `pgbouncer_exporter_port`（9631） |
+| 采集器配置 | `/etc/pg_exporter.yml` | `/etc/pgbouncer_exporter.yml` |
+| 环境文件 | `/etc/default/pg_exporter` | `/etc/default/pgbouncer_exporter` |
+| 覆盖目标 URL | `pg_exporter_url` | `pgbouncer_exporter_url` |
+{.full-width}
+
+Pigsty 默认通过本机 Unix 套接字连接，使用 `pg_monitor_username` 和 `pg_monitor_password` 生成连接 URL，写入权限为 `0600` 的服务环境文件。`pg_exporter_config` 选择 PostgreSQL 采集器模板，`pg_exporter_cache_ttls` 设置模板的四档 TTL（默认 1、10、60、300 秒）。在配置清单中修改 [PG_MONITOR 参数](https://pigsty.cc/docs/pgsql/param/#pg_monitor)，再对目标集群执行剧本。
+
+```bash
+./pgsql.yml -l pg-meta -t pg_exporter,pgbouncer_exporter
+./pgsql.yml -l pg-meta -t add_metrics    # 改动端口后更新抓取目标
+```
+
+`add_metrics` 将已启用的端点写入 INFRA 节点的 `/infra/targets/pgsql/`，VictoriaMetrics 的 `pgsql` 任务通过这些文件发现抓取目标，每个目标带有 `cls`、`ins` 和 `ip` 标签。启用 `grafana_enabled` 和 `pg_provision` 时，`add_ds` 将允许注册的数据库添加为 Grafana 的 PostgreSQL 数据源。导出器自身的[自动发现](#auto-discovery)用于选择同一实例内的数据库。
+
+接入远端实例时，在 INFRA 节点的 `pg_exporters` 中为每个实例添加一项，以空闲的本地端口为键。以集群 `pg-rds` 为例，执行 `bin/pgmon-add pg-rds` 会调用 `pgsql-monitor.yml`，以 `prometheus` 用户为每个目标启动一个 exporter。VictoriaMetrics 的 `pgrds` 任务抓取 INFRA 节点上的这些端口。
 
 ## 进程设置 {#process-settings}
 
-以下前台运行示例通过 `.pgpass` 提供数据库密码：
+[命令参考](/zh/cmd/)列出进程设置，[采集器 YAML](/zh/config/) 定义 SQL 与指标。以下前台运行示例通过 `.pgpass` 提供数据库密码。
 
 ```bash
 pg_exporter \
@@ -23,13 +50,13 @@ pg_exporter \
   --log.level=info
 ```
 
-自动发现默认启用。启动时数据库不可用，exporter 仍会启动 HTTP 服务并在后台重试。设置 `--fail-fast` 后，初次数据库检查失败会使进程退出。
+自动发现默认启用。进程先执行一次数据库预检，再开启 HTTP 监听。默认情况下，预检失败会记录错误，HTTP 服务仍会启动。设置 `--fail-fast` 后，首次预检失败即退出。
 
 ### 连接 URL 的来源 {#connection-url-sources}
 
 使用 `--url` 或 `PG_EXPORTER_URL` 指定目标，也可通过 `PG_EXPORTER_URL_FILE` 读取密钥文件。完整[优先级规则](/zh/cmd/#target-and-configuration-precedence)见命令参考。URL 未指定 `sslmode` 时会使用 `disable`；远程 TLS 连接需显式设置该参数。
 
-使用 URL 文件时，清除 `PG_EXPORTER_URL`、`PGURL`，并省略 `--url`。软件包服务还需删除 `/etc/default/pg_exporter` 中默认的 `PG_EXPORTER_URL` 行。
+使用 URL 文件时，清除 `PG_EXPORTER_URL`、`PGURL`，并省略 `--url`。软件包服务还需删除 `/etc/default/pg_exporter` 中默认的 `PG_EXPORTER_URL` 行。导出器在启动时读取 URL 文件，轮换后需重启服务或重建容器。使用下文的 Kubernetes 清单时，更新 Secret 后执行 `kubectl rollout restart deployment/pg-exporter`。
 
 ## 监控用户与凭据 {#monitoring-user-and-credentials}
 
@@ -40,7 +67,7 @@ CREATE ROLE monitor WITH LOGIN PASSWORD 'replace-this-secret' CONNECTION LIMIT 5
 GRANT pg_monitor TO monitor;   -- PostgreSQL 10+
 ```
 
-主目标连接池最多三个连接，每个额外发现的数据库最多一个。按这个总量及共用角色的 exporter 数量设置 `CONNECTION LIMIT`。如果角色没有目标库的 `CONNECT` 权限，需要逐库授权；可选视图与扩展可能需要额外授权，参见[安全指南](/zh/security/)。
+在 PostgreSQL 10–13 上，内置订阅采集器还要求在 exporter 主连接数据库中授予 `pg_catalog.pg_subscription` 的 `SELECT (oid)` 权限。PG14+ 的默认权限已满足要求。PostgreSQL 主连接池最多使用 3 个连接，每个额外数据库最多 1 个。按使用该账号的所有 exporter 设置连接上限，并授予各监控库的 `CONNECT` 权限。[数据库权限](/zh/security/#use-a-dedicated-database-role)
 
 ### 使用 .pgpass 管理密码 {#manage-passwords-with-pgpass}
 
@@ -70,45 +97,9 @@ export PG_EXPORTER_URL='postgres://monitor@db.example.com:5432/postgres?sslmode=
 
 ## Systemd 部署（RPM/DEB 包） {#systemd-deployment-rpmdeb-packages}
 
-软件包将二进制安装到 `/usr/bin/pg_exporter`，采集器安装到 `/etc/pg_exporter.yml`，运行设置放在 `/etc/default/pg_exporter`。RPM 的服务单元位于 `/usr/lib/systemd/system/pg_exporter.service`，DEB 位于 `/lib/systemd/system/pg_exporter.service`：
+软件包服务以 `prometheus` 用户运行 `/usr/bin/pg_exporter`，从 `/etc/pg_exporter.yml` 加载采集器。GitHub 发布的 v1.6.1 DEB 将服务单元安装到 `/lib/systemd/system/`，RPM 使用 `/usr/lib/systemd/system/`。`pigsty-infra` 仓库的 `1.6.1-1PGSTY` 两种包均使用 `/usr/lib/systemd/system/`。执行 `systemctl show -p FragmentPath pg_exporter` 可查看实际加载的单元，详见[软件包文件布局](/zh/install/#file-layout)。
 
-```ini
-# /usr/lib/systemd/system/pg_exporter.service
-[Unit]
-Description=Prometheus exporter for PostgreSQL/Pgbouncer server metrics
-Documentation=https://exp.pgsty.com/docs/
-After=network.target
-
-[Service]
-EnvironmentFile=-/etc/default/pg_exporter
-User=prometheus
-ExecStart=/usr/bin/pg_exporter $PG_EXPORTER_OPTS
-ExecReload=/bin/kill -HUP $MAINPID
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-环境文件 `/etc/default/pg_exporter`（包默认值）：
-
-```bash
-PG_EXPORTER_URL='postgres://:5432/postgres?sslmode=disable'
-PG_EXPORTER_CONFIG=/etc/pg_exporter.yml
-PG_EXPORTER_LABEL=""
-PG_EXPORTER_TAG=""
-PG_EXPORTER_DISABLE_CACHE=false
-PG_EXPORTER_AUTO_DISCOVERY=true
-PG_EXPORTER_EXCLUDE_DATABASE="template0,template1,postgres"
-PG_EXPORTER_INCLUDE_DATABASE=""
-PG_EXPORTER_NAMESPACE="pg"
-PG_EXPORTER_FAIL_FAST=false
-PG_EXPORTER_CONNECT_TIMEOUT=100
-PG_EXPORTER_TELEMETRY_PATH="/metrics"
-PG_EXPORTER_OPTS='--log.level=info'
-```
-
-将默认 URL 改为实际监控用户与目标。有环境变量别名的设置（如 `PG_EXPORTER_DISABLE_INTRO`）可直接追加；只有命令行形式的参数放入 `PG_EXPORTER_OPTS`。软件包将环境文件和采集配置标记为配置文件，升级时保留本地修改。
+编辑 `/etc/default/pg_exporter`，设置目标 URL 以及 `PG_EXPORTER_INCLUDE_DATABASE` 等环境变量。`--log.level`、`--web.config.file` 等命令行参数通过 `PG_EXPORTER_OPTS` 传给程序。升级软件包时，环境文件与采集器配置的本地修改会保留。
 
 启动并验证服务：
 
@@ -121,13 +112,11 @@ sudo journalctl -u pg_exporter -n 50 --no-pager
 
 确认指标中有 `pg_up 1`。持续查看日志可运行 `sudo journalctl -u pg_exporter -f`。
 
-安装或替换 systemd 单元后，先执行 `sudo systemctl daemon-reload`。升级二进制或修改 `/etc/default/pg_exporter` 后，执行 `sudo systemctl restart pg_exporter`。自 v1.6.1 起附带的单元定义了 `ExecReload`；以后只改采集器 YAML 时，可通过 `systemctl` 或 HTTP 重载：
-
-```bash
-sudo systemctl reload pg_exporter
-# 或
-curl -fsS -X POST http://127.0.0.1:9630/reload
-```
+| 改动内容 | 执行命令 |
+|:---|:---|
+| 采集器 YAML | `sudo systemctl reload pg_exporter`（v1.6.1 单元）或 [`POST /reload`](/zh/api/#get-reload--post-reload) |
+| 二进制、环境文件或连接 URL 密钥 | `sudo systemctl restart pg_exporter` |
+| 服务单元或其覆盖配置 | 先执行 `sudo systemctl daemon-reload`，再执行 `sudo systemctl restart pg_exporter` |
 
 ## Docker 部署 {#docker-deployment}
 
@@ -263,7 +252,7 @@ pg_exporter --auto-discovery \
   --include-database="app,analytics"
 ```
 
-URL 指定的数据库始终会被监控。包含/排除名单只作用于额外数据库；同一个名称同时出现在两份名单时，排除优先。包含名单为空时，允许所有其他符合条件的数据库。
+URL 指定的数据库始终会被监控。自动发现从 `pg_database` 中选取 `datallowconn` 为真且 `datistemplate` 为假的其他数据库，再应用包含与排除名单。包含名单为空时，所有符合其他条件的库都可入选。两份名单都有的名称会被排除。监控角色需要对每个选中的数据库拥有 `CONNECT` 权限。
 
 - 集群级采集器（`tags: [cluster]`）只在主连接上执行一次。
 - 数据库级采集器也在发现的数据库上执行。内置采集器用 `datname` 标签区分结果；自定义 SQL 需自行返回声明的标签列。

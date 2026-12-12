@@ -1,7 +1,7 @@
 ---
 title: "下载 PG Exporter"
 linkTitle: "下载"
-description: "选择 PG Exporter 安装方式：软件包、压缩包、容器、Pigsty 或源码"
+description: "下载适用于 Linux、macOS 和 Windows 的 PG Exporter，或通过软件仓库、Docker、Pigsty 安装"
 weight: 25
 icon: fa-solid fa-download
 categories: [指南]
@@ -11,4 +11,4 @@ layout: landing
 landing: download
 ---
 
-通过 Pigsty APT/YUM 仓库、指定版本的 RPM 或 DEB、发布压缩包、容器镜像或源码安装 PG Exporter，也可随 Pigsty 监控栈部署。本页提供安装命令、发布文件和校验和。安装后按快速上手连接数据库。
+按操作系统和 CPU 架构下载 DEB、RPM 或独立压缩包，并核对 SHA-256 校验和。本页提供 APT、YUM、压缩包、Docker、Pigsty 和源码安装命令。安装后按[快速上手](/zh/start/)连接 PostgreSQL。

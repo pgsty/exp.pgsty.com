@@ -40,7 +40,7 @@ make build
 
 `make build` 和 GoReleaser 都会注入版本、分支、提交和构建日期。发布产物关闭 CGO。分支构建可能保留默认发布版本号，因此识别二进制时需要同时检查提交号。
 
-修改代码时，从选定的源版本建立工作分支。编辑前阅读 `AGENTS.md`，并检查 `git status --short --branch`。
+修改代码前，先选择源代码版本，再运行 `git status --short --branch` 确认当前分支和本地改动。
 
 ## 改动前后运行测试 {#test-before-and-after-a-change}
 
@@ -59,7 +59,7 @@ go vet ./...
 make goreleaser-build
 ```
 
-此命令会在需要时安装 GoReleaser，并重建 `dist/` 中的快照产物。二进制、软件包和发布压缩包不应加入 Git。
+此命令会在需要时安装 GoReleaser，并将交叉编译的二进制写入 `dist/`。需要同时构建压缩包和软件包时，使用 `make goreleaser-snapshot`。两个目标都会先清理 `dist/`。构建产物不应加入 Git。
 
 ## 修改或新增采集器 {#change-or-add-a-collector}
 
@@ -67,7 +67,7 @@ make goreleaser-build
 2. 多个版本/角色分支需要输出同一指标族时，用 `name` 固定指标命名空间。
 3. SQL 使用显式结果列清单。
 4. 尽可能精确地添加 `min_version` / `max_version`、角色标签、事实标签与谓词。
-5. 在 `metrics` 下准确声明每个返回列一次。
+5. 在 `metrics` 下声明要作为指标或标签导出的结果列。查询多返回的列会被忽略。
 6. 根据运维开销与失败影响选择 `ttl`、`timeout`、`fatal`、`skip`。
 7. 运行配置测试，重建合并文件并检查 Diff。
 8. 以监控角色在每个相关服务器版本与角色上测试查询。
@@ -75,7 +75,7 @@ make goreleaser-build
 
 请阅读本次修改所基于版本中的 `config/0000-doc.yml`。当前[配置手册](/zh/config/)解释稳定版格式。
 
-公共接口或架构决策写入伴生仓库的双语[设计归档](/zh/design/)，说明源代码版本、决策、备选方案和交付状态。标签和产物发布前，将新行为标为未发布。小型代码修复补充测试和相关手册即可，无需新建设计文章。
+公共接口或架构决策写入 `docs/content/blog/design/` 下的双语[设计归档](/zh/design/)，说明源代码版本、决策、备选方案和交付状态。标签和产物发布前，将新行为标为未发布。小型代码修复补充测试和相关手册即可，无需新建设计文章。
 
 ### 列规则 {#column-rules}
 
@@ -118,9 +118,9 @@ curl -fsS localhost:9630/explain
 curl -fsS localhost:9630/stat
 ```
 
-`--explain` 只选择采集器，不执行 SQL。通过指标端点测试结果和权限，既测试有数据结果，也测试零行结果。缺少配置声明的 `LABEL` 或 `HISTOGRAM` 列时，无论是否有结果行，都会拒绝整个采集器结果。
+`--explain --fail-fast` 先执行目标元数据预检，再打印选中的采集器。抓取 `/metrics` 才会执行谓词和采集 SQL，可据此验证监控角色的权限。测试时应覆盖有数据和零行两种结果。只要缺少声明的 `LABEL` 或 `HISTOGRAM` 列，整组采集结果都会被拒绝。
 
-缓存或可选组件还应测试禁用路径、故障隔离、重载和关闭。日志持久化状态还需覆盖重启、轮转、截断、半条记录和状态文件权限。
+在实验分支 `snort` 上开发可选组件时，还应测试组件关闭、故障隔离、重载和退出。日志持久化状态的测试需覆盖重启、轮转、截断、不完整记录和状态文件权限。
 
 ## 发布流水线 {#release-pipeline}
 
@@ -138,24 +138,22 @@ GoReleaser 会生成：
 
 ## 文档工作流 {#documentation-workflow}
 
-在伴生仓库 `exp.pgsty.com` 中编辑本站文档。同步修改中英文页面后运行：
+本站使用 Hugo 和 [OINK 主题](https://github.com/pgsty/oink)。英文（`.md`）与中文（`.zh.md`）页面成对维护。[v1.6.1 源码标签](https://github.com/pgsty/pg_exporter/tree/v1.6.1) 发布时，还没有整合后的 `docs/` 目录。
+
+若产品工作树中有 `docs/hugo.yaml`，在 `docs/content/` 中编辑手册和发布注记，再从产品仓库根目录运行：
 
 ```bash
-make check
+make docs-serve   # 本地预览
+make docs-check   # 校验 Hugo 模块并构建两种语言的站点
 ```
 
-该命令执行严格告警构建，并检查 Markdown 和内部链接。还应查看两种语言的渲染结果，重点检查命令、表格和窄屏溢出。
-
-导入脚本可从 Pigsty 手册更新 `install`、`deploy`、`config`、`api` 和发布历史。先生成到临时目录，避免覆盖本站已有编辑：
+公开站点由伴生仓库构建。单独检出文档时，可直接运行：
 
 ```bash
-preview_dir=$(mktemp -d)
-python3 bin/sync_pg_exporter_content.py \
-  --pigsty-io ../pigsty.io \
-  --pigsty-cc ../pigsty.cc \
-  --output "$preview_dir"
+git clone https://github.com/pgsty/exp.pgsty.com.git
+make -C exp.pgsty.com check
 ```
 
-对照 `content/` 检查导入结果，只应用相关变更。本站扩展指南和设计归档在本仓库直接维护。
+同时使用两个工作树时，将修订后的页面同步到伴生仓库 `content/` 下的对应路径。该仓库的 `make check` 还会检查 Markdown 和站内链接。请在两种语言的渲染页面中核对命令、表格和章节链接。
 
-PG Exporter 源码贡献使用 [Apache 2.0](https://github.com/pgsty/pg_exporter/blob/v1.6.1/LICENSE)，本站原创文档使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。软件改动提交到 [pgsty/pg_exporter](https://github.com/pgsty/pg_exporter)，文档改动提交到 [pgsty/exp.pgsty.com](https://github.com/pgsty/exp.pgsty.com)。
+PG Exporter 源码采用 [Apache 2.0](https://github.com/pgsty/pg_exporter/blob/v1.6.1/LICENSE)，本站原创文档采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。

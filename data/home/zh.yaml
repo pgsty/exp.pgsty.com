@@ -30,7 +30,6 @@ hero:
   media:
     ratio: 1fr 0.94fr
     max_width: 500px
-    hide_below: md
 
 metrics:
   eyebrow: 稳定版本

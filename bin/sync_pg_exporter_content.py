@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Import authoritative pg_exporter docs and split release history into posts.
-
-The source sites remain the upstream editorial copies.  This script adapts
-their front matter and internal links for the standalone exp.pgsty.com URL
-layout, then creates one bilingual blog post for every repository tag.
-"""
+"""Convert snapshots of the historical Pigsty manuals into a scratch directory."""
 
 from __future__ import annotations
 
@@ -16,7 +11,7 @@ from pathlib import Path
 
 VERSIONS = [
     ("v1.6.1", "2026-11-11T19:02:29+08:00"),
-    ("v1.6.0", "2026-11-09T10:00:00+08:00"),
+    ("v1.6.0", "2026-11-09T11:26:29+08:00"),
     ("v1.5.0", "2026-10-23T09:36:11+08:00"),
     ("v1.4.1", "2026-07-29T21:31:19+08:00"),
     ("v1.4.0", "2026-07-18T10:41:26+08:00"),
@@ -57,9 +52,7 @@ VERSIONS = [
 
 TAG_ONLY = {"v0.0.1", "v0.0.5"}
 
-# `start` is deliberately absent: /start/ is a site-authored OINK landing page
-# composed from data/landing/start/<lang>.yaml, so importing the upstream manual
-# page would overwrite its front matter with a docs page.
+# The quick start is maintained in the product repository's docs/content/start*.md.
 DOCS = {
     "install": {
         "en": ("Installation", "Installation", "Install PG Exporter from packages, release archives, containers, Pigsty, or source", "fa-solid fa-cloud-arrow-down"),
@@ -300,8 +293,6 @@ def adapt_doc_body(text: str, slug: str, language: str) -> str:
             if language == "en"
             else "**PG Exporter** 可以通过 Pigsty、YUM/APT 仓库、GitHub 发布包（RPM/DEB/Tarball）、Docker 镜像或源码构建安装。若需要包含选择、安装、启用与验证命令的向导，请从[下载 PG Exporter](/zh/download/)开始；本页继续作为完整制品参考。"
         )
-        if old_lead not in text:
-            raise ValueError(f"unexpected {language} install introduction")
         text = text.replace(old_lead, new_lead, 1)
 
         current = VERSIONS[0][0]
@@ -310,12 +301,15 @@ def adapt_doc_body(text: str, slug: str, language: str) -> str:
             f"**{current} Release Files:**" if language == "en" else f"**{current} 发布文件：**"
         )
         block_start = text.find(release_heading)
+        if block_start < 0:
+            # Later Pigsty editions link to the download page instead of listing the assets.
+            return text
         block_end = -1
         for marker in ("> [!NOTE]", "{{% alert", "**rpm", "**Install"):
             pos = text.find(marker, block_start)
             if pos >= 0 and (block_end < 0 or pos < block_end):
                 block_end = pos
-        if block_start < 0 or block_end < 0:
+        if block_end < 0:
             raise ValueError(f"unexpected {language} install release table")
         release_block = text[block_start:block_end]
         release_block = release_block.replace(current, "v{{< param version >}}")
@@ -603,11 +597,20 @@ def main() -> None:
         required=True,
         help="pigsty.cc repository root or pg_exporter manual directory",
     )
-    parser.add_argument("--output", type=Path, required=True, help="standalone site content directory")
+    parser.add_argument("--output", type=Path, required=True, help="scratch output directory")
     args = parser.parse_args()
 
+    destination = args.output.resolve()
+    if any(
+        path.name == "content" and (path.parent / "hugo.yaml").is_file()
+        for path in (destination, *destination.parents)
+    ):
+        parser.error("choose a scratch output directory for the historical import")
     en_source = resolve_manual_dir(args.pigsty_io)
     zh_source = resolve_manual_dir(args.pigsty_cc)
+    for source in (en_source, zh_source):
+        if not release_sections((source / "release.md").read_text(encoding="utf-8")):
+            parser.error(f"{source} has no historical release notes; use a pre-migration checkout")
     args.output.mkdir(parents=True, exist_ok=True)
 
     import_docs(en_source, args.output, "en")

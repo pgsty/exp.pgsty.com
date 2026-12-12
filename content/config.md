@@ -24,17 +24,19 @@ PG Exporter searches for configuration in the following order:
 Directory mode details:
 
 - Only `.yml` / `.yaml` files in that directory are loaded, non-recursively
-- Files are merged in lexicographic order; later files override earlier collector definitions with the same top-level name
-- Invalid files are skipped with a warning when other files provide valid collectors. A directory with YAML files but no valid collector definitions returns an error
+- Files are loaded in lexicographic order. A later file with the same top-level key replaces the whole collector branch
+- A directory with no YAML files loads zero collectors. If YAML files are present, at least one must supply valid collectors. Other invalid files are skipped with a warning. The same rules apply on reload
 - The selected file or directory is the complete configuration. It is not merged with another standard path. An explicit path that fails to load does not fall back to the defaults
+
+Keep all branches in a file in one YAML document. If the file contains multiple documents separated by `---`, PG Exporter reads only the first. Duplicate keys in one mapping invalidate the file. Unknown fields are ignored, so a misspelled optional field can pass `--dry-run`.
 
 ## Simple Gauge Collector {#simple-gauge-collector}
 
-Set `PG_EXPORTER_URL` with your target and credentials as shown in [Quick Start](/start/#run-and-verify). Save the following definition as `connections.yml`. It exports the total connection count and the counts by state.
+Save this PostgreSQL 10+ collector as `connections.yml`. It counts client sessions across the instance, excluding the connection running the query. Since `pg_stat_activity` already covers every database, `tags: [cluster]` runs the query on the main connection only. Set `PG_EXPORTER_URL` as shown in [Quick Start](/start/#run-and-verify).
 
 ```yaml
 pg_connections:
-  desc: "Instance connections"
+  desc: "Client connections on this instance"
   query: |
     SELECT
       count(*) as total,
@@ -42,11 +44,12 @@ pg_connections:
       count(*) FILTER (WHERE state = 'idle') as idle,
       count(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction
     FROM pg_stat_activity
-    WHERE pid != pg_backend_pid()
+    WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+  min_version: 100000
   tags: [cluster]
   ttl: 1
   metrics:
-    - total: {usage: GAUGE, description: "Total connections"}
+    - total: {usage: GAUGE, description: "Total client connections"}
     - active: {usage: GAUGE, description: "Active connections"}
     - idle: {usage: GAUGE, description: "Idle connections"}
     - idle_in_transaction: {usage: GAUGE, description: "Idle in transaction"}
@@ -63,6 +66,15 @@ Check the output in another terminal:
 
 ```bash
 curl -fsS http://127.0.0.1:9630/metrics | grep '^pg_connections_'
+```
+
+In this example, one other client is active, four are idle, and one is in `idle in transaction (aborted)`. All six count toward the total.
+
+```text
+pg_connections_active 1
+pg_connections_idle 4
+pg_connections_idle_in_transaction 0
+pg_connections_total 6
 ```
 
 This file contains only the example collector. To add metrics to the default configuration, see [Custom Collectors](#custom-collectors).
@@ -159,7 +171,7 @@ query: |
 
 ### Metric Types {#metric-types}
 
-Declare each result column as a value, label, or discarded column. A scalar metric is named `<collector name>_<column name>`. Column `rename` replaces the metric suffix or label name; column `name` overrides the SQL column name used for lookup.
+Use `metrics` to map SQL columns to values or labels. Use `DISCARD` to mark an intentionally unused column. Extra SQL columns produce no series. A scalar metric is named `<collector name>_<column name>`. Column `name` sets the source column to look up, and `rename` sets the metric suffix or label name.
 
 | Usage       | Description                                                      | Example                      |
 |-------------|------------------------------------------------------------------|------------------------------|
@@ -286,7 +298,11 @@ Version numbers follow PostgreSQL `server_version_num` rules:
 
 ## Execution Model {#execution-model}
 
-A collector passes through three steps:
+| Condition | When evaluated | When to use it |
+|:---|:---|:---|
+| [`min_version` / `max_version`](#version-compatibility) | When building the plan | A view or column exists only in certain PostgreSQL versions |
+| [`tags`](#tag-system) | When building the plan | The target must be a primary or have a particular extension installed |
+| [`predicate_queries`](#predicate-queries) | When refreshing the collector, subject to each predicate’s TTL | SQL must check a condition such as whether the database contains partitioned tables |
 
 1. **Plan:** on the first scrape or after plan invalidation, check target type, version, tags, and `skip`. Select every eligible branch. `/explain` shows selected collectors on the main target; debug logs show rejection reasons.
 2. **Collect:** return a cached result while its TTL is valid. Otherwise, evaluate predicates and run the main SQL within the shared timeout. Convert the complete result to metrics before publishing it.
@@ -318,7 +334,9 @@ All tags on a collector must match.
 | `username:`  | `username:monitor`             | Only with specific user     |
 | `extension:` | `extension:pg_stat_statements` | Only if extension installed |
 | `schema:`    | `schema:public`                | Only if schema exists       |
-| `not:`       | `not:slow`                     | NOT when exporter has tag   |
+| `not:`       | `not:slow` | Exclude servers given the custom tag `slow` through `--tag` |
+
+`not:` checks only the operator-supplied tag list. Use `primary` or `replica` to select a recovery role and a predicate query to test for an absent extension.
 
 ### Custom Tags {#custom-tags}
 
@@ -337,25 +355,21 @@ expensive_metrics:
 
 ## Predicate Queries {#predicate-queries}
 
-Execute conditional checks before main query:
+This predicate checks whether the current database contains a partitioned table.
 
 ```yaml
 predicate_queries:
-  - name: "Check pg_stat_statements"
+  - name: "Check for partitioned tables"
+    ttl: 60
     predicate_query: |
-      SELECT EXISTS (
-        SELECT 1 FROM pg_extension
-        WHERE extname = 'pg_stat_statements'
-      )
+      SELECT EXISTS (SELECT 1 FROM pg_class WHERE relkind = 'p')
 ```
 
 Each predicate must return one Boolean column. One row containing `true` passes;
 `false`, NULL, or zero rows skips the main query. Multiple rows, a non-Boolean
 column, or an SQL error fails the collector. All predicates must pass.
 
-Add `ttl: 60` to a predicate to cache its pass/skip result for 60 seconds. The
-default, 0, checks it whenever the main query refreshes. Errors are not stored in
-the predicate cache. `--disable-cache` does not bypass predicate caches.
+The collector checks predicates only when it refreshes. If the collector TTL is 300 seconds, a skipped result can be reused for 300 seconds even though the predicate TTL above is 60. The default predicate TTL of 0 checks the SQL on every refresh. The predicate cache stores pass and skip results only. `--disable-cache` forces a collector refresh and still honors the predicate TTL.
 
 ## Metric Definition {#metric-definition}
 
@@ -408,6 +422,8 @@ PG Exporter ships with pre-organized collectors:
 
 ### Counter with Labels {#counter-with-labels}
 
+`pg_stat_user_tables` covers the connected database. Leave off `cluster` so auto-discovery runs this query in each monitored database. Each table contributes three counters and two gauges. The `datname`, `schemaname`, and `tablename` labels distinguish tables that share a name.
+
 ```yaml
 pg_table_stats:
   desc: "Table statistics"
@@ -436,8 +452,7 @@ pg_table_stats:
 
 ### Version-Specific Collector {#version-specific-collector}
 
-This example uses columns available on PostgreSQL 14–17. PostgreSQL 18 moves WAL
-timing statistics to `pg_stat_io`; the bundled `pg_wal` collector has separate branches.
+This example uses its own key, `pg_wal_stats`, and the SQL aliases from the bundled PostgreSQL 14–17 branch. For example, `wal_bytes AS bytes` produces `pg_wal_stats_bytes`.
 
 ```yaml
 pg_wal_stats:
@@ -446,21 +461,23 @@ pg_wal_stats:
   max_version: 180000
   query: |
     SELECT
-      wal_records,
-      wal_bytes,
-      wal_buffers_full,
-      wal_write_time,
-      wal_sync_time
+      wal_records AS records,
+      wal_bytes AS bytes,
+      wal_buffers_full AS buffers_full,
+      wal_write_time AS write_time,
+      wal_sync_time AS sync_time
     FROM pg_stat_wal
   ttl: 10
   tags: [cluster]
   metrics:
-    - wal_records: {usage: COUNTER}
-    - wal_bytes: {usage: COUNTER}
-    - wal_buffers_full: {usage: COUNTER}
-    - wal_write_time: {usage: COUNTER, scale: 0.001}
-    - wal_sync_time: {usage: COUNTER, scale: 0.001}
+    - records: {usage: COUNTER}
+    - bytes: {usage: COUNTER}
+    - buffers_full: {usage: COUNTER}
+    - write_time: {usage: COUNTER, scale: 0.001}
+    - sync_time: {usage: COUNTER, scale: 0.001}
 ```
+
+When overriding a bundled branch, copy its full definition and keep its `name: pg_wal` and SQL aliases so dashboards still receive `pg_wal_bytes` and the other standard names. PostgreSQL 18 moves WAL timing to `pg_stat_io`. See the [v1.6.1 WAL branches](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0400-pg_wal.yml) and the [metric migration table](/compatibility/#older-postgresql-metrics).
 
 ### Extension-Dependent Collector {#extension-dependent-collector}
 
@@ -527,6 +544,18 @@ pg_exporter --explain --fail-fast --config=/etc/pg_exporter/
    not execute their SQL.
 
 To switch a packaged service to this directory, set `PG_EXPORTER_CONFIG=/etc/pg_exporter` in `/etc/default/pg_exporter` and restart the service. For later YAML edits in that directory, use `POST /reload`.
+
+### Pigsty-managed PostgreSQL nodes {#custom-collectors-in-pigsty}
+
+Pigsty renders `/etc/pg_exporter.yml` from an Ansible template. Copy `roles/pg_monitor/templates/pg_exporter.yml` to a new file on the template search path, add your collectors, and select the filename in your inventory with [`pg_exporter_config`](https://pigsty.io/docs/pgsql/param/#pg_exporter_config).
+
+The template variables `ttl_fast`, `ttl_norm`, `ttl_slow`, and `ttl_slowest` default to 1, 10, 60, and 300 seconds. Set their values with [`pg_exporter_cache_ttls`](https://pigsty.io/docs/pgsql/param/#pg_exporter_cache_ttls).
+
+To render the configuration and restart the exporter on your cluster (`pg-test` in this example), run the `pg_exporter` tag of the [PGSQL playbook](https://pigsty.io/docs/pgsql/playbook/#pgsqlyml).
+
+```bash
+./pgsql.yml -l pg-test -t pg_exporter
+```
 
 ### Conditional Metrics {#conditional-metrics}
 

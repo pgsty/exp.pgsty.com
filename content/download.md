@@ -1,7 +1,7 @@
 ---
 title: "Download PG Exporter"
 linkTitle: "Download"
-description: "Choose a PG Exporter installation method: packages, archives, containers, Pigsty, or source"
+description: "Download PG Exporter for Linux, macOS, and Windows, or install it with a package manager, Docker, or Pigsty"
 weight: 25
 icon: fa-solid fa-download
 categories: [Guide]
@@ -11,4 +11,4 @@ layout: landing
 landing: download
 ---
 
-Install PG Exporter from the Pigsty APT/YUM repository, a versioned RPM or DEB, a release archive, a container image, or source. Pigsty can deploy it with a monitoring stack. The page provides installation commands, release files, and checksums. Continue with the quick start to connect a database.
+Choose your operating system and CPU to download a DEB, RPM, or standalone archive. The release includes SHA-256 checksums. Installation commands cover APT, YUM, archives, Docker, Pigsty, and source builds. Follow the [Quick Start](/start/) to connect to PostgreSQL.

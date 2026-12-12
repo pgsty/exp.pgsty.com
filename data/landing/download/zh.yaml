@@ -1,47 +1,22 @@
-# Install commands and artifact checksums come from data/download/pg-exporter.yaml.
 sections:
-- hero
-- type: download
-  partial: pgx/content-section
-- cta
+  - type: hero
+    partial: pgx/download-hero
+  - type: download
+    partial: pgx/content-section
+
 hero:
-  eyebrow: 下载
-  title: 安装 PG Exporter
-  desc: Linux 服务可选择软件包，独立运行可选择压缩包或容器镜像。Pigsty 会随监控栈一起安装导出器。
-  note: v1.6.1 · Linux · macOS · Windows · amd64 / arm64 / ppc64le
-  note_icon: fa-solid fa-box-archive
-  align: center
-  title_size: 3.4rem
-  actions:
-  - label: 最新 GitHub 版本
-    url: https://github.com/pgsty/pg_exporter/releases/latest
-    icon: fa-brands fa-github
-    style: primary
-    external: true
-  - label: 安装参考
-    url: install/
-    icon: fa-solid fa-cloud-arrow-down
-    style: ghost
-  detail:
-    label: 第一次用？从首次抓取开始
-    url: start/
-    icon: fa-solid fa-rocket
+  title: 下载 **PG Exporter**
+  desc: Linux 服务可用 DEB 或 RPM 安装，独立运行可按系统和架构下载压缩包。
+  stable: 稳定版本
+  release_notes: 发布说明
+  checksums: SHA-256 校验和
+  formats:
+    deb: Debian · Ubuntu
+    rpm: RHEL · Rocky · AlmaLinux
+    tar.gz: 独立二进制
+
 download:
-  eyebrow: 安装方式
-  title: 选择安装方式
-  desc: Linux 软件包名为 `pg-exporter`，程序与服务名为 `pg_exporter`。
-  keys:
-  - pg-exporter
-cta:
-  title: 下一步：配置并验证
-  desc: 按快速上手连接 PostgreSQL，并验证指标抓取。
-  actions:
-  - label: 快速上手
-    url: start/
-    icon: fa-solid fa-rocket
-    style: primary
-  - label: pgsty/pg_exporter
-    url: https://github.com/pgsty/pg_exporter
-    icon: fa-brands fa-github
-    style: ghost
-    external: true
+  class: pgx-download-methods
+  title: 安装命令
+  desc: '选择安装方式，装好后即可[连接 PostgreSQL](/zh/start/#create-monitoring-user)。服务和配置文件的路径见[安装指南](/zh/install/#file-layout)。'
+  keys: [pg-exporter]

@@ -42,8 +42,7 @@ make build
 metadata. Release artifacts disable CGO. A branch build can retain the fallback
 release version, so check its revision as well as `--version`.
 
-For a code change, create a working branch from the intended source revision. Read
-`AGENTS.md` and inspect `git status --short --branch` before editing.
+For a code change, choose the source revision first. Run `git status --short --branch` to check the current branch and local changes before editing.
 
 ## Test Before and After a Change {#test-before-and-after-a-change}
 
@@ -67,8 +66,7 @@ Darwin amd64/arm64, and Windows amd64. The existing helper is:
 make goreleaser-build
 ```
 
-This command installs GoReleaser if needed and rebuilds the snapshot output in
-`dist/`. Keep binaries, packages, and release archives outside Git.
+This command installs GoReleaser if needed and cross-compiles the binaries under `dist/`. To build the archives and packages as well, use `make goreleaser-snapshot`. Both targets clean `dist/` before building. Keep build outputs outside Git.
 
 ## Change or Add a Collector {#change-or-add-a-collector}
 
@@ -76,7 +74,7 @@ This command installs GoReleaser if needed and rebuilds the snapshot output in
 2. Set `name` to the stable metric namespace when multiple version/role branches should emit one metric family.
 3. Write SQL with an explicit result-column list.
 4. Add `min_version` / `max_version`, role tags, fact tags, and predicates as narrowly as required.
-5. Declare every returned column exactly once under `metrics`.
+5. Declare the result columns you want to export as metrics or labels under `metrics`. The exporter ignores extra SQL columns.
 6. Pick `ttl`, `timeout`, `fatal`, and `skip` based on operational cost and failure impact.
 7. Run config tests, regenerate the merged file, and inspect the diff.
 8. Test the query as the monitoring role against every relevant server version and role.
@@ -85,11 +83,11 @@ This command installs GoReleaser if needed and rebuilds the snapshot output in
 Read `config/0000-doc.yml` in the same source revision as the change. The current
 [configuration manual](/config/) explains the stable schema.
 
-Record public contract or architecture decisions in the companion repository’s
-bilingual [Design Records](/design/). State the source revision, decision,
-alternatives, and delivery status. Keep unreleased behavior marked as such until a
-tag and artifacts ship. Small code-local fixes need tests and the relevant manual
-update, not a new design article.
+Record public contract or architecture decisions in the bilingual
+[Design Records](/design/) under `docs/content/blog/design/`. State the source
+revision, decision, alternatives, and delivery status. Keep unreleased behavior
+marked as such until a tag and artifacts ship. Small code-local fixes need tests
+and the relevant manual update, not a new design article.
 
 ### Column rules {#column-rules}
 
@@ -134,14 +132,11 @@ curl -fsS localhost:9630/explain
 curl -fsS localhost:9630/stat
 ```
 
-`--explain` selects collectors but does not execute their SQL. Exercise the
-metrics endpoint to test results and permissions. Test populated and zero-row
+`--explain --fail-fast` runs the target metadata precheck and prints the selected collectors. Scrape `/metrics` to execute the predicates and collector SQL and to test the monitoring role’s permissions. Test populated and zero-row
 results. A missing configured `LABEL` or `HISTOGRAM` column rejects the
 whole collector result in either case.
 
-For cached or optional components, also test the disabled path, failure isolation,
-reload, and shutdown. For persistent log state, cover restart, rotation,
-truncation, partial records, and state-file permissions.
+When working on the experimental `snort` branch, test each optional component with collection disabled, during failures, on reload, and at shutdown. For its persistent log state, cover restart, rotation, truncation, partial records, and state-file permissions.
 
 ## Release Pipeline {#release-pipeline}
 
@@ -165,32 +160,22 @@ after deployment.
 
 ## Documentation Workflow {#documentation-workflow}
 
-Work on this site in the companion `exp.pgsty.com` repository. Edit paired English
-and Chinese pages, then run:
+PG Exporter’s documentation site uses Hugo and the [OINK theme](https://github.com/pgsty/oink). Edit the English (`.md`) and Chinese (`.zh.md`) pages together. The [v1.6.1 source tag](https://github.com/pgsty/pg_exporter/tree/v1.6.1) predates the integrated `docs/` tree.
+
+In a product checkout containing `docs/hugo.yaml`, edit the manuals and release notes under `docs/content/` and run these commands from the product repository root:
 
 ```bash
-make check
+make docs-serve   # local preview
+make docs-check   # verify Hugo modules and build both languages
 ```
 
-This builds the site with strict warnings and checks Markdown and internal links.
-Review both rendered languages, especially commands, tables, and mobile overflow.
-
-The import script can refresh `install`, `deploy`, `config`, `api`, and release
-history from the Pigsty manuals. Generate into a temporary directory first so the
-import does not overwrite site-specific edits:
+The companion repository builds the public site. To check the documentation from a standalone checkout:
 
 ```bash
-preview_dir=$(mktemp -d)
-python3 bin/sync_pg_exporter_content.py \
-  --pigsty-io ../pigsty.io \
-  --pigsty-cc ../pigsty.cc \
-  --output "$preview_dir"
+git clone https://github.com/pgsty/exp.pgsty.com.git
+make -C exp.pgsty.com check
 ```
 
-Compare the generated files with `content/` and apply the relevant changes. Keep
-the standalone guides and Design archive authored here.
+When working with both checkouts, apply the edited pages to the same paths under `content/` in the companion repository. Its `make check` also checks Markdown and internal link targets. Review the rendered commands, tables, and section links in both languages.
 
-PG Exporter source contributions use [Apache 2.0](https://github.com/pgsty/pg_exporter/blob/v1.6.1/LICENSE).
-This site’s original documentation uses [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-Submit software changes to [pgsty/pg_exporter](https://github.com/pgsty/pg_exporter)
-and documentation changes to [pgsty/exp.pgsty.com](https://github.com/pgsty/exp.pgsty.com).
+PG Exporter source uses [Apache 2.0](https://github.com/pgsty/pg_exporter/blob/v1.6.1/LICENSE). Original site documentation uses [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

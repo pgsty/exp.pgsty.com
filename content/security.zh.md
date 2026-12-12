@@ -150,9 +150,11 @@ scrape_configs:
 
 ## 保护配置文件 {#protect-configuration-files}
 
-发布软件包以较严格的权限将 `/etc/pg_exporter.yml` 与 `/etc/default/pg_exporter` 交给 `prometheus` 用户。复制或模板化文件时应保留相同的所有权与权限。数据库密码不应放在采集器 YAML 中；该文件用于查询和指标元数据，不是连接密钥。
+在 Linux 上复制或部署配置时，保留所用软件包的文件权限。GitHub v1.6.1 包将 `/etc/pg_exporter.yml` 和 `/etc/default/pg_exporter` 均安装为 `0700 prometheus:prometheus`。`1.6.1-1PGSTY` 包的两份文件权限均为 `0640`，采集器 YAML 属于 `root:prometheus`，systemd 读取的环境文件属于 `root:root`。数据库密码应存入密码文件或凭据文件。[软件包文件位置](/zh/install/#file-layout)
 
-部署前还要审查自定义 Label。数据库名、客户标识、租户名与 SQL 指纹都可能成为 Prometheus 标签，并继续流向远端存储、告警与仪表盘。
+在 PG13+ 上，默认指标 `pg_meta_info` 会将 `primary_conninfo` 的值作为标签导出。请将复制密码放在 PostgreSQL 操作系统账号可读的密码文件中。若要从指标中移除上游连接设置，可将实际使用的 `pg_meta` 分支中的 `primary_conninfo` 列设为 `usage: DISCARD` 后重载 YAML。这会改变该指标的标签集。[该版本的采集器定义](https://github.com/pgsty/pg_exporter/blob/v1.6.1/config/0120-pg_meta.yml)
+
+部署前也要审查自定义标签。数据库名、客户标识、租户名和 SQL 指纹都可能随 Prometheus 标签进入远端存储、告警和仪表盘。
 
 ## 验证访问 {#verify-access}
 

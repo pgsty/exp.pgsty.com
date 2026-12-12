@@ -16,6 +16,5 @@ postgres_range: "10-19"
 # Release articles prepared for the stable version, in each language.
 tagged_versions: 38
 
-# Keep params.version, download checksums, homepage notes, and quick-start
-# VERSION examples in sync. Landing YAML does not interpolate Hugo params.
+# Keep params.version, download checksums, and homepage notes in sync.
 release_version: "v1.6.1"

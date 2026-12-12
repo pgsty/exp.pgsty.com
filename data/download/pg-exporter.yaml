@@ -9,8 +9,8 @@ published: true
 channels:
   - id: packages
     kind: rolling
-    title: Linux packages
-    title_zh: Linux 软件包
+    title: APT / YUM
+    title_zh: APT / YUM
     icon: fa-solid fa-box-archive
     note: >-
       For Linux services. The package includes the binary, collector configuration,
@@ -93,7 +93,7 @@ channels:
 
   - id: archive
     kind: pinned
-    title: Archive
+    title: Archives
     title_zh: 压缩包
     icon: fa-solid fa-box-open
     note: >-
@@ -106,8 +106,8 @@ channels:
       Windows 提供 amd64。下方命令用于 Linux 或 macOS；macOS 请设置 `OS=darwin`，
       ARM64 设置 `ARCH=arm64`，x86-64 设置 `ARCH=amd64`。校验命令输出 `OK` 后再解压。
     steps:
-      - title: Extract and install
-        title_zh: 解压并安装
+      - title: Linux / macOS
+        title_zh: Linux / macOS
         lang: bash
         code: |
           (
@@ -128,11 +128,24 @@ channels:
 
             pg_exporter --version
           )
+      - title: Windows · PowerShell
+        title_zh: Windows · PowerShell
+        lang: powershell
+        code: |
+          $ErrorActionPreference = "Stop"
+          $archive = "pg_exporter-${version}.windows-amd64.tar.gz"
+          $base = "https://github.com/pgsty/pg_exporter/releases/download/${tag}"
+          Invoke-WebRequest "$base/$archive" -OutFile $archive
+          Invoke-WebRequest "$base/checksums.txt" -OutFile checksums.txt
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
+          if ("$hash  $archive" -notin (Get-Content checksums.txt)) { throw "Checksum mismatch" }
+          tar -xzf $archive
+          if ($LASTEXITCODE -eq 0) { .\pg_exporter.exe --version }
 
   - id: container
     kind: pinned
-    title: Container
-    title_zh: 容器
+    title: Docker
+    title_zh: Docker
     icon: fa-brands fa-docker
     url: https://hub.docker.com/r/pgsty/pg_exporter
     note: >-
@@ -218,8 +231,8 @@ channels:
 
   - id: assets
     kind: pinned
-    title: All artifacts
-    title_zh: 全部产物
+    title: Checksums
+    title_zh: 校验和
     icon: fa-solid fa-fingerprint
     url: https://github.com/pgsty/pg_exporter/releases/tag/${tag}
     note: >-

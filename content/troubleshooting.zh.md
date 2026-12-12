@@ -92,13 +92,13 @@ pg_exporter --config=/etc/pg_exporter.yml --log.level=debug
 5. `.pgpass` 是否为 `0600`、主机名是否匹配、运行用户 HOME 是否正确。
 6. TLS CA 路径、主机名与 `sslmode`。
 7. 监控角色连接上限与服务器总连接耗尽。
-8. `--connect-timeout`：连接与元数据探测默认超时为 100 毫秒；正常网络延迟超过此预算时，应提高该值。
+8. 每次元数据预检和健康探测的默认超时为 100 毫秒，由 `--connect-timeout` 设置。若建连握手过慢，可在数据库 URL 中设置 `connect_timeout`，单位为秒。
 
 排查后恢复 `--log.level=info` 并重启服务。
 
 软件包服务以 `prometheus` 用户运行；用当前 Shell 用户测试成功，并不能证明服务用户也能成功。
 
-非阻塞启动是正常行为：目标不可用时 HTTP 服务器仍会运行，后台探测继续重试。只有希望编排系统将初始数据库不可达视为进程启动失败时，才使用 `--fail-fast`。
+导出器先检查一次目标，再开始监听 HTTP。默认情况下，即使首次预检失败，HTTP 服务也会启动，后续健康探测和指标抓取会重试。如果首次预检失败就应退出，使用 `--fail-fast`。要从命令行检查连接后退出，使用 `--explain --fail-fast`。
 
 ## 指标缺失 {#metrics-are-missing}
 
@@ -139,9 +139,12 @@ pg_exporter_query_scrape_error_count > 0
 
 ## 抓取缓慢或超时 {#scrapes-are-slow-or-time-out}
 
-自 v1.6.0 起，采集、等待与响应写入阶段合计最多接纳两个指标请求。采集仍串行；第二个请求在剩余预算内等待，更多请求返回 HTTP 503。预算默认为 30 秒，合法、有限且为正数的 `X-Prometheus-Scrape-Timeout-Seconds` 请求头可以缩短它。等待期间取消的请求不执行 SQL。
+`/metrics` 返回 HTTP 503 时，用 `curl -i` 查看响应正文。自 v1.6.0 起，只要连接仍能返回响应，就可以从以下两条消息判断原因。
 
-请求取消后，不再启动下一个采集器或数据库。已启动且 timeout 为正数的采集器，其谓词链与主 SQL 共用同一期限，继续执行并正常缓存结果。负数 timeout 关闭该期限，此时查询随请求取消。中断的采集在连接仍允许响应时返回 503。驱动与网络阻塞意味着这些期限不是硬性的墙钟上限；建连握手需另行设置 DSN 的 `connect_timeout`。
+- `exporter busy; retry later` 表示两个请求名额都已占用。采集串行执行，正在等待采集或写回响应的请求也占用名额。检查是否有多个抓取方同时请求，或客户端读取缓慢。
+- `scrape canceled or timed out` 表示客户端取消了请求，或请求的时间预算已耗尽。默认预算为 30 秒。如果 `X-Prometheus-Scrape-Timeout-Seconds` 的值是更短的有限正数，就使用该值。等待期间取消的请求不执行 SQL。
+
+请求取消后，后续采集器与数据库停止采集。已经开始且 `timeout` 为正数的采集器会在同一期限内完成谓词与主 SQL，并照常缓存结果。`timeout` 为负数时，查询随请求取消。驱动与网络阻塞可能拉长实际耗时，连接握手的超时可用 DSN 的 `connect_timeout` 设置。
 
 中断轮次不增加 `pg_exporter_scrape_error_count` 和 `pg_exporter_server_scrape_error_count`，轮次汇总日志为 INFO `interrupted`；查询错误计数与 fatal 查询的 ERROR 日志仍然保留。因此，恰好与请求取消重叠的真实失败可能不计入这两个轮次计数。请求没有取消时，连接／预检失败和 fatal 查询失败（包括自身超时）仍按错误计数；非 fatal 失败仍体现在查询级计数中。
 
@@ -169,6 +172,8 @@ curl -i -X POST http://127.0.0.1:9630/reload
 - `200`：新配置已加载并通过校验，下次抓取将重新生成采集计划。
 - `500`：响应包含解析、Schema、Label 冲突或配置路径错误；旧活动查询集仍然保留。
 - `405`：只能使用 GET 或 POST，推荐 POST。
+
+从目录重载返回 200 后，如果采集器指标消失，先检查配置目录下是否有 `.yml` 或 `.yaml` 文件。目录下没有这两类文件时，会成功加载零个配置采集器。有 YAML 文件、但合计读不到任何有效定义时，重载返回 500 并保留旧配置。如果只少了部分采集器，查看日志中的 `skip config` 警告。
 
 目标 URL、监听地址、日志、命名空间、发现参数或 `--web.config.file` 路径改变后，需要重启服务。exporter-toolkit 会动态读取 Web 配置文件内容；同一路径下更新证书或 Basic Auth 设置不使用 `/reload`。
 

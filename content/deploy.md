@@ -1,19 +1,46 @@
 ---
 title: "Production Deployment"
 linkTitle: "Deployment"
-description: "Run pg_exporter with systemd, Docker, or Kubernetes and connect it to Prometheus"
+description: "Deploy PG Exporter with Pigsty, systemd, Docker, or Kubernetes to monitor local or remote databases"
 weight: 50
 icon: fa-solid fa-boxes-packing
 categories: [Reference]
 ---
 
-Install the [release package](/install/), create a monitoring role, then choose systemd, Docker, or Kubernetes below. Finish by checking `/metrics` and adding the exporter to Prometheus.
+Run one exporter process per PostgreSQL or PgBouncer instance. Where you run it depends on how you access the database host.
 
-The [Command Reference](/cmd/) lists flags, environment variables, defaults, and precedence. Command-line settings take priority over their environment aliases. Logging, action, and exporter-toolkit web flags use the command line only. Collector SQL and metric definitions belong in [YAML configuration](/config/).
+- **Pigsty PGSQL node.** Manage the [exporter services](#pigsty) in the Pigsty inventory. For an existing cluster where you have SSH access and sudo, prepare the monitoring role and apply the [monitoring tasks for existing clusters](https://pigsty.io/docs/pgsql/monitor/#monitor-existing-cluster).
+- **Standalone service.** [Install PG Exporter](/install/) and create a [monitoring role](#create-the-monitoring-user). Use [systemd](#systemd-deployment-rpmdeb-packages) on the database host, or run the exporter with [Docker](#docker-deployment) or [Kubernetes](#kubernetes-deployment).
+- **Remote PostgreSQL or RDS.** With only a database login, run the exporter on a monitoring host that can reach the database and connect over [TLS](#tls-for-the-database-connection). Host and PgBouncer metrics require separate access to those components. For Pigsty, follow [Monitor RDS](https://pigsty.io/docs/pgsql/monitor/#monitor-rds).
+
+## Pigsty {#pigsty}
+
+Pigsty v4.6.0 ships PG Exporter v1.6.1. The PGSQL playbook starts the services enabled in the inventory. Both use the same `pg_exporter` binary and run as the database OS account (`pg_dbsu`, default `postgres`). [Pigsty v4.6.0 release notes](https://pigsty.io/docs/about/release/#v460) · [PGSQL playbook](https://pigsty.io/docs/pgsql/playbook/#pgsqlyml)
+
+| Setting | PostgreSQL | PgBouncer |
+|:---|:---|:---|
+| systemd service | `pg_exporter` | `pgbouncer_exporter` |
+| Enable when | `pg_exporter_enabled` | Both `pgbouncer_enabled` and `pgbouncer_exporter_enabled` |
+| Listen port | `pg_exporter_port` (9630) | `pgbouncer_exporter_port` (9631) |
+| Collector file | `/etc/pg_exporter.yml` | `/etc/pgbouncer_exporter.yml` |
+| Environment file | `/etc/default/pg_exporter` | `/etc/default/pgbouncer_exporter` |
+| Target URL override | `pg_exporter_url` | `pgbouncer_exporter_url` |
+{.full-width}
+
+By default, Pigsty connects through the local Unix socket using `pg_monitor_username` and `pg_monitor_password`. It writes the connection URL to the service's environment file with mode `0600`. Set `pg_exporter_config` to select the PostgreSQL collector template and `pg_exporter_cache_ttls` to change its four TTLs (1, 10, 60, and 300 seconds). Edit the [PG_MONITOR parameters](https://pigsty.io/docs/pgsql/param/#pg_monitor) in the inventory and apply them to your cluster.
+
+```bash
+./pgsql.yml -l pg-meta -t pg_exporter,pgbouncer_exporter
+./pgsql.yml -l pg-meta -t add_metrics    # refresh scrape targets after a port change
+```
+
+The VictoriaMetrics `pgsql` job discovers enabled endpoints from the files that `add_metrics` writes under `/infra/targets/pgsql/` on the INFRA nodes. Each target carries the `cls`, `ins`, and `ip` labels. When `grafana_enabled` and `pg_provision` are enabled, `add_ds` registers eligible databases as PostgreSQL data sources in Grafana. The exporter's own [auto-discovery](#auto-discovery) selects databases within one instance.
+
+For remote instances, define one `pg_exporters` entry per instance on an INFRA node, using a free local port as the key. For a cluster named `pg-rds`, run `bin/pgmon-add pg-rds`. It calls `pgsql-monitor.yml` to start an exporter for each target as `prometheus`. The `pgrds` job scrapes those ports on the INFRA node.
 
 ## Process Settings {#process-settings}
 
-This foreground example uses `.pgpass` for the database password:
+The [command reference](/cmd/) lists process settings. [Collector YAML](/config/) defines the SQL and metrics. This foreground example uses `.pgpass` for the database password.
 
 ```bash
 pg_exporter \
@@ -23,13 +50,13 @@ pg_exporter \
   --log.level=info
 ```
 
-Auto-discovery is enabled by default. If the database is unavailable at startup, the exporter starts its HTTP listener and retries in the background. Set `--fail-fast` to exit when the initial database check fails.
+Auto-discovery is enabled by default. Startup attempts a database precheck before opening the HTTP listener. If the check fails, the exporter logs the error and starts serving HTTP. `--fail-fast` makes that initial failure terminate the process.
 
 ### Connection URL Sources {#connection-url-sources}
 
 Set the target with `--url` or `PG_EXPORTER_URL`, or read a secret file through `PG_EXPORTER_URL_FILE`. See the command reference for the complete [precedence rules](/cmd/#target-and-configuration-precedence). A URL without `sslmode` uses `disable`; set it explicitly for remote TLS connections.
 
-To use a URL file, clear `PG_EXPORTER_URL` and `PGURL`, and omit `--url`. For a packaged service, also remove the default `PG_EXPORTER_URL` line from `/etc/default/pg_exporter`.
+To use a URL file, clear `PG_EXPORTER_URL` and `PGURL`, and omit `--url`. For a packaged service, also remove the default `PG_EXPORTER_URL` line from `/etc/default/pg_exporter`. The exporter reads the URL file at startup. After rotating it, restart the service or recreate the container. For the Kubernetes example below, update the Secret and run `kubectl rollout restart deployment/pg-exporter`.
 
 ## Monitoring User and Credentials {#monitoring-user-and-credentials}
 
@@ -40,7 +67,7 @@ CREATE ROLE monitor WITH LOGIN PASSWORD 'replace-this-secret' CONNECTION LIMIT 5
 GRANT pg_monitor TO monitor;   -- PostgreSQL 10+
 ```
 
-The main target pool allows up to three connections. Each additional discovered database allows one. Size `CONNECTION LIMIT` for that total and for any other exporters sharing the role. Grant `CONNECT` on each target database if it is not already available; optional views and extensions can need further grants. See [Security](/security/).
+On PostgreSQL 10–13, also grant `SELECT (oid)` on `pg_catalog.pg_subscription` in the exporter’s main database for the bundled subscription collector. PostgreSQL 14+ grants the required access by default. The main PostgreSQL pool allows up to three connections and each additional database one. Size the role’s connection limit for all exporters using the account and grant `CONNECT` on each monitored database. [Database permissions](/security/#use-a-dedicated-database-role)
 
 ### Manage Passwords with .pgpass {#manage-passwords-with-pgpass}
 
@@ -70,45 +97,9 @@ Beyond `/metrics`, the `/reload`, `/explain`, and `/stat` management endpoints l
 
 ## Systemd Deployment (RPM/DEB packages) {#systemd-deployment-rpmdeb-packages}
 
-The packages install the binary at `/usr/bin/pg_exporter`, collectors at `/etc/pg_exporter.yml`, and settings at `/etc/default/pg_exporter`. The unit is `/usr/lib/systemd/system/pg_exporter.service` for RPM and `/lib/systemd/system/pg_exporter.service` for DEB:
+The packaged service runs `/usr/bin/pg_exporter` as `prometheus` and loads collectors from `/etc/pg_exporter.yml`. In the v1.6.1 GitHub release, the DEB installs the unit under `/lib/systemd/system/` and the RPM uses `/usr/lib/systemd/system/`. The `1.6.1-1PGSTY` packages in `pigsty-infra` use `/usr/lib/systemd/system/` for both formats. Run `systemctl show -p FragmentPath pg_exporter` to find the loaded unit. See the [package file layout](/install/#file-layout).
 
-```ini
-# /usr/lib/systemd/system/pg_exporter.service
-[Unit]
-Description=Prometheus exporter for PostgreSQL/Pgbouncer server metrics
-Documentation=https://exp.pgsty.com/docs/
-After=network.target
-
-[Service]
-EnvironmentFile=-/etc/default/pg_exporter
-User=prometheus
-ExecStart=/usr/bin/pg_exporter $PG_EXPORTER_OPTS
-ExecReload=/bin/kill -HUP $MAINPID
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Environment file `/etc/default/pg_exporter` (package defaults):
-
-```bash
-PG_EXPORTER_URL='postgres://:5432/postgres?sslmode=disable'
-PG_EXPORTER_CONFIG=/etc/pg_exporter.yml
-PG_EXPORTER_LABEL=""
-PG_EXPORTER_TAG=""
-PG_EXPORTER_DISABLE_CACHE=false
-PG_EXPORTER_AUTO_DISCOVERY=true
-PG_EXPORTER_EXCLUDE_DATABASE="template0,template1,postgres"
-PG_EXPORTER_INCLUDE_DATABASE=""
-PG_EXPORTER_NAMESPACE="pg"
-PG_EXPORTER_FAIL_FAST=false
-PG_EXPORTER_CONNECT_TIMEOUT=100
-PG_EXPORTER_TELEMETRY_PATH="/metrics"
-PG_EXPORTER_OPTS='--log.level=info'
-```
-
-Replace the default URL with your monitoring user and target. Add settings with environment aliases, such as `PG_EXPORTER_DISABLE_INTRO`, directly to this file. Put command-line-only flags in `PG_EXPORTER_OPTS`. The package marks the environment and collector files as configuration files to preserve local edits during upgrades.
+Edit `/etc/default/pg_exporter` to set the target URL and any environment settings, such as `PG_EXPORTER_INCLUDE_DATABASE`. The unit passes `PG_EXPORTER_OPTS` to the binary for command-line flags such as `--log.level` and `--web.config.file`. Package upgrades preserve local edits to the environment and collector files.
 
 Start and verify the service:
 
@@ -121,13 +112,11 @@ sudo journalctl -u pg_exporter -n 50 --no-pager
 
 Check that the metrics include `pg_up 1`. To follow new log entries, run `sudo journalctl -u pg_exporter -f`.
 
-After installing or replacing the systemd unit, run `sudo systemctl daemon-reload`. After upgrading the binary or editing `/etc/default/pg_exporter`, run `sudo systemctl restart pg_exporter`. The unit shipped since v1.6.1 defines `ExecReload`; for later collector-YAML-only changes, use `systemctl` or HTTP:
-
-```bash
-sudo systemctl reload pg_exporter
-# or
-curl -fsS -X POST http://127.0.0.1:9630/reload
-```
+| What changed | Command |
+|:---|:---|
+| Collector YAML | `sudo systemctl reload pg_exporter` (v1.6.1 unit) or [`POST /reload`](/api/#get-reload--post-reload) |
+| Binary, environment file, or connection URL secret | `sudo systemctl restart pg_exporter` |
+| Unit or drop-in | `sudo systemctl daemon-reload`, then `sudo systemctl restart pg_exporter` |
 
 ## Docker Deployment {#docker-deployment}
 
@@ -263,7 +252,7 @@ pg_exporter --auto-discovery \
   --include-database="app,analytics"
 ```
 
-The URL database is always monitored. Include/exclude lists apply only to additional databases; exclusion wins if a name appears in both lists. An empty include list allows all otherwise eligible databases.
+The URL database is always monitored. Discovery considers other databases with `datallowconn` set and `datistemplate` clear in `pg_database`, then applies the include and exclude lists. An empty include list accepts all otherwise eligible databases. Exclusion wins if a name is in both lists. The monitoring role needs `CONNECT` on each selected database.
 
 - Cluster-level collectors (`tags: [cluster]`) run once on the main connection.
 - Database-level collectors also run on discovered databases. Bundled collectors use `datname` labels to identify results; custom SQL must supply its declared labels.

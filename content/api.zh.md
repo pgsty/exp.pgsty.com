@@ -22,7 +22,9 @@ categories: [参考]
 | `/` | GET | 含指标链接的 HTML 页面 |
 {.full-width}
 
-表中列出各端点的常用方法，只有 `/reload` 会明确拒绝其他方法。未匹配路径会交给根页面处理，配置探针时请使用表中的路径。
+表中列出各端点的常用方法，只有 `/reload` 会明确拒绝其他方法。配置探针时请核对路径。路径拼错后可能命中 HTML 首页，仍返回 HTTP 200。
+
+装有 PIG 命令行工具时，运行 `pig pe list` 可列出默认 HTTP 端点上以 `pg_` 开头的指标族。`pig pe stat` 读取 `/stat`，`pig pe reload` 重新加载采集器配置。[PIG 命令参考](https://pig.pgsty.com/zh/pe/)
 
 ## 指标端点 {#metrics-endpoint}
 
@@ -72,26 +74,26 @@ PostgreSQL 的内置指标前缀默认为 `pg`，PgBouncer 默认为 `pgbouncer`
 | `pg_exporter_uptime` | Gauge | — | exporter 初始化以来的秒数 |
 | `pg_exporter_scrape_total_count` | Counter | — | 采集轮数 |
 | `pg_exporter_scrape_error_count` | Counter | — | 主目标出现连接错误或致命采集器错误的轮数 |
-| `pg_exporter_scrape_duration` | Gauge | — | 最近一轮完整采集的耗时，单位秒 |
+| `pg_exporter_scrape_duration` | Gauge | — | 最近一轮采集的耗时，单位为秒，也计入中断的轮次 |
 | `pg_exporter_last_scrape_time` | Gauge | — | 最近一轮采集结束时的 Unix 时间戳 |
 | `pg_exporter_server_scrape_duration` | Gauge | datname | 数据库最近一轮采集的耗时，单位秒 |
 | `pg_exporter_server_scrape_total_seconds` | Gauge | datname | 数据库累计采集耗时，单位秒 |
 | `pg_exporter_server_scrape_total_count` | Gauge | datname | 数据库采集轮数 |
 | `pg_exporter_server_scrape_error_count` | Gauge | datname | 数据库连接错误或致命采集器错误次数 |
 | `pg_exporter_query_scrape_total_count` | Gauge | datname、query | 采集器调用次数，含缓存命中和谓词跳过 |
-| `pg_exporter_query_scrape_error_count` | Gauge | datname、query | 采集器调用报错次数 |
-| `pg_exporter_query_scrape_hit_count` | Gauge | datname、query | 结果缓存命中次数 |
+| `pg_exporter_query_scrape_error_count` | Gauge | datname、query | 返回错误的调用次数，含复用已缓存错误的调用 |
+| `pg_exporter_query_scrape_hit_count` | Gauge | datname、query | 从结果缓存成功返回的调用次数，含复用谓词跳过结果的调用 |
 | `pg_exporter_query_scrape_metric_count` | Gauge | datname、query | 采集器当前结果中的样本数 |
 | `pg_exporter_query_scrape_duration` | Gauge | datname、query | 最近一次实际执行耗时，单位秒；缓存命中时保留原值 |
-| `pg_exporter_query_scrape_predicate_skip_count` | Gauge | datname、query | 谓词返回 false、NULL 或零行而跳过的次数 |
-| `pg_exporter_query_cache_ttl` | Gauge | datname、query | 结果缓存剩余有效期，单位秒 |
+| `pg_exporter_query_scrape_predicate_skip_count` | Gauge | datname、query | 因谓词返回 false、NULL 或零行而跳过的调用次数，含复用缓存的跳过结果 |
+| `pg_exporter_query_cache_ttl` | Gauge | datname、query | 最近一次采集该数据库时记录的剩余缓存秒数 |
 {.full-width .wide .expand}
 
 这些序列也会附加配置的固定标签。在 `pg_exporter_build_info` 上，`version`、`revision`、`branch`、`builddate`、`goversion`、`goos` 与 `goarch` 的构建信息值优先于用户标签。数据库或查询级内置样本的标签无效时，会记录警告并跳过该样本，避免 panic。数据库和采集器级别的累计计数以 Gauge 暴露。服务器重新规划时会重置采集器统计，配置重载也会触发这一过程。数据库连接对象重建时会重置该数据库的统计。
 
 `--disable-intro` 会隐藏表中所有内置指标，包括 `pg_up`。YAML 指标、Go/进程指标和 HTTP 健康检查仍然可用。
 
-中断时，`pg_up` 保留主目标此前的可用状态；若本轮预检已成功，则保留为 1。首次预检在成功前被中断时，保持为 0，后续成功抓取可恢复。子数据库中断采用相同的单库规则，不增加主目标的错误计数。
+中断时，`pg_up` 保留主目标此前的可用状态；若本轮预检已成功，则保留为 1。若首次抓取的预检被中断，沿用启动预检记录的状态。子数据库中断采用相同的单库规则，不增加主目标的错误计数。
 
 ## 健康检查 {#health-checks}
 
@@ -171,7 +173,7 @@ backend pg_replicas
   server pg2 10.0.0.2:5432 check port 9630 inter 3000 fall 2 rise 2
 ```
 
-将 `/replica` 换为 `/read`，即可让读流量使用任意可用角色。
+使用 `/read` 可将读流量发往主库或从库。Pigsty 的默认服务由 HAProxy 检查 8008 端口上的 Patroni REST API，详见 [Pigsty 的 PostgreSQL 服务](https://pigsty.cc/docs/pgsql/service/)。
 
 ## 运维端点 {#operational-endpoints}
 
@@ -202,6 +204,23 @@ curl -fsS http://127.0.0.1:9630/metrics >/dev/null
 curl -fsS http://127.0.0.1:9630/explain
 ```
 
+使用内置配置采集 PostgreSQL 主库时，可以看到以下片段。
+
+```text
+##
+# SYNOPSIS
+#       pg.pg_primary_only_*
+#
+# DESCRIPTION
+#       PostgreSQL basic information (on primary)
+#
+# OPTIONS
+#       Tags       [cluster, primary]
+#       TTL        1
+```
+
+`pg_primary_only` 是选中的 YAML 分支，其指标使用 `pg` 前缀，例如 `pg_timestamp`。`TTL 1` 表示抓取时可以复用一秒内的缓存结果。
+
 此端点不执行 PostgreSQL `EXPLAIN` 或谓词查询，不列出被排除的分支，也不包含自动发现数据库的计划。分支排除原因见调试日志。查看其他数据库的计划时，用 `pg_exporter --explain --fail-fast --url=...` 直接连接该数据库。
 
 ### GET /stat {#get-stat}
@@ -212,13 +231,25 @@ curl -fsS http://127.0.0.1:9630/explain
 curl -fsS http://127.0.0.1:9630/stat
 ```
 
+以下两行取自 v1.6.1 默认配置首次抓取 PostgreSQL 18.7 后的输出：
+
 ```text
 name                     total      hit        error      skip       metric     ttl/s  duration/ms
-pg                       12         0          0          0          15         1      4.231000
-pg_db                    12         11         0          0          28         0      0.153000
+pg                       1          0          0          0          15         1      0.596459
+pg_db                    1          0          0          0          148        10     4.563542
 ```
 
-`total` 是调用次数，`hit` 是缓存命中次数，`error` 是报错次数，`skip` 是谓词跳过次数。`metric` 是当前样本数，`ttl/s` 是取整后的剩余缓存秒数，`duration/ms` 是最近一次实际执行耗时。比较所有自动发现数据库时，使用 `pg_exporter_query_*` 指标。
+| 列 | 含义 |
+|:---|:---|
+| `total` | 自本次计划建立以来的采集器调用次数，包括缓存命中和因谓词跳过的调用 |
+| `hit` | 成功从结果缓存返回的次数 |
+| `error` | 返回错误的调用次数，包含缓存的错误。具体原因见导出器日志 |
+| `skip` | 因谓词返回 false、NULL 或零行而跳过的次数。复用已跳过的采集结果时，`hit` 与 `skip` 各加一 |
+| `metric` | 当前结果中的样本数 |
+| `ttl/s` | 上次采集时剩余的缓存秒数，取整数。下次采集或重新规划前，反复读取 `/stat` 会看到同一个值 |
+| `duration/ms` | 最近一次刷新结果的耗时，单位为毫秒，包含谓词检查。命中缓存时保留该值 |
+
+跨数据库比较时，使用 `pg_exporter_query_*` 的 `datname` 标签。`query` 标签和 `/stat` 的 `name` 列都取采集器的 `name`（如 `pg_db`）。同一数据库中同时选中的同名分支共用这组统计，可在 `/explain` 中查看分支键。
 
 ### GET /version {#get-version}
 

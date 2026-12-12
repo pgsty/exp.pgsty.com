@@ -15,12 +15,12 @@ Choose an artifact for the exporter host and a collector configuration for the d
 |:---|:---|:---|
 | PostgreSQL 10-18 | Default support | `pg_exporter.yml` / `config/` |
 | PostgreSQL 19 | Version-specific branches included | Default config; check queries against your server build |
-| PostgreSQL 9.1-9.6 | Historical legacy support | Current `legacy/pg_exporter.yml` / `legacy/config/` on main |
+| PostgreSQL 9.1–9.6 | Legacy collectors | [`legacy/pg_exporter.yml` from the v1.6.1 source tag](https://github.com/pgsty/pg_exporter/blob/v1.6.1/legacy/pg_exporter.yml) |
 | PostgreSQL 9.0 and older | Unsupported | — |
 | PgBouncer 1.8+ | Version-specific collectors | `0910`-`0940` collector files; connect to the admin database |
 {.full-width .wide .expand}
 
-PostgreSQL 19 branches cover recovery, locks, autovacuum scores, WAL, subscriptions, receivers, and replication slots. Version selection uses the server version number; check `/stat` after the first scrape to find queries that need adjustment for your server build.
+PostgreSQL 19 selects new branches for recovery, lock statistics, autovacuum scores, WAL, and subscriptions. The WAL receiver and replication slot collectors reuse branches shared with earlier versions. After the first scrape, check `/stat` for query errors on your server build.
 
 The bundled PgBouncer collectors require 1.8 or later. That version changed the `SHOW STATS` fields used by these queries. The latest configured branches have no upper version bound. When you upgrade PgBouncer, check collector results against the [upstream changelog](https://www.pgbouncer.org/changelog.html).
 
@@ -28,7 +28,7 @@ The bundled PgBouncer collectors require 1.8 or later. That version changed the 
 
 The v1.6.0 release baseline passed primary collection as a non-superuser on PostgreSQL 9.2–9.6 with the legacy bundle, PostgreSQL 10–18 and 19 RC1 with the default bundle, and PgBouncer 1.26.1. PostgreSQL 10–13 used the documented subscription OID grant. Physical standby promotion, reconnect recovery, concurrent scrape/health/reload, HTTPS authentication, package installation, and upgrades from 1.5.0 were also tested. PostgreSQL 19 evidence refers to RC1. A follow-up verified PostgreSQL 9.1–9.6 with the legacy configuration at `282e19d` (included in the v1.6.1 source tag), covering tables with and without TOAST; see [installation](/install/#compatibility).
 
-The v1.6.1 maintenance release passed the full race and Go 1.21 HTTP-mux test suites, module and generated-config gates, six-target cross-builds, RPM/DEB package installation and checksum checks (Debian 12 and Rocky Linux 9), published multi-arch Docker CA/TLS/payload and live streaming-primary verification, and non-superuser (`monitor`) live acceptance across PostgreSQL 9.1–9.6 (`legacy/pg_exporter.yml`), PostgreSQL 10–18 and 19 RC1 primaries (`pg_exporter.yml`), PostgreSQL 18 and 19 RC1 physical streaming standbys, and PgBouncer 1.26.1 with zero query errors. Windows, Linux ppc64le, and Intel macOS artifacts received build/checksum checks rather than runtime acceptance. These checks do not establish coverage of every extension, server build, or production workload.
+The v1.6.1 maintenance release passed the full race and Go 1.21 HTTP-mux test suites, module and generated-config gates, six-target cross-builds, RPM/DEB package installation and checksum checks (Debian 12 and Rocky Linux 9), published multi-arch Docker CA/TLS/payload and live streaming-primary verification, and non-superuser (`monitor`) live acceptance across PostgreSQL 9.1–9.6 (`legacy/pg_exporter.yml`), PostgreSQL 10–18 and 19 RC1 primaries (`pg_exporter.yml`), PostgreSQL 18 and 19 RC1 physical streaming standbys, and PgBouncer 1.26.1 with zero query errors. Windows, Linux ppc64le, and Intel macOS artifacts received build/checksum checks rather than runtime acceptance. The [v1.6.1 release note](/release/v1.6.1/#verification-scope) distinguishes CI from release-time tests on live targets.
 
 ## Metric and Dashboard Compatibility {#metric-compatibility}
 
@@ -166,14 +166,14 @@ Adapt the selector and matching labels to your target identity; monitor `up` and
 | Tarball | macOS | amd64, arm64 |
 | Tarball | Windows | amd64 |
 | RPM | RHEL-compatible Linux | x86_64, aarch64, ppc64le |
-| DEB | Debian/Ubuntu-compatible Linux | amd64, arm64, ppc64le |
+| DEB | Debian/Ubuntu-compatible Linux | amd64, arm64, ppc64el (asset filename uses `ppc64le`) |
 | Docker image | Linux container | amd64, arm64 |
 {.full-width .wide .expand}
 
-Release archives include the binary, merged default config, license, default environment file, and systemd unit. PostgreSQL 9.1–9.6 configuration is historical legacy support maintained separately on `main` under `legacy/` rather than bundled in binary archives or guaranteed by older source tags; see [installation](/install/#compatibility). macOS and Windows artifacts are useful for development and remote targets; the packaged service integration is Linux-specific.
+Release archives include the binary, merged default configuration, license, environment file, and systemd unit. The archives and RPM/DEB packages carry the default configuration for PostgreSQL 10 and later. For PostgreSQL 9.1–9.6, download the legacy YAML separately from the v1.6.1 source tag. The packaged systemd service is for Linux. [Installation instructions](/install/#compatibility)
 
 > [!NOTE] RPM name since v1.4.1
-> The official RPM package and artifact prefix is `pg-exporter`. It declares `Provides` and `Obsoletes` for the former `pg_exporter` name, so direct upgrades remain possible. The executable and configuration names remain `pg_exporter` and `/etc/pg_exporter.yml`.
+> The GitHub RPM uses the package name and filename prefix `pg-exporter`. It provides and obsoletes the former package name `pg_exporter`. The executable is still `pg_exporter` and the configuration is `/etc/pg_exporter.yml`. See the [package comparison](/install/#file-layout) for `pigsty-infra` builds.
 
 ## Container Constraints {#container-constraints}
 

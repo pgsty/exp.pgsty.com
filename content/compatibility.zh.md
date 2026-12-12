@@ -15,12 +15,12 @@ categories: [参考]
 |:---|:---|:---|
 | PostgreSQL 10-18 | 默认支持 | `pg_exporter.yml` / `config/` |
 | PostgreSQL 19 | 已包含版本专用分支 | 默认配置；在实际服务器构建上检查查询结果 |
-| PostgreSQL 9.1-9.6 | 历史遗留支持（非主干支持） | main 上维护的 `legacy/pg_exporter.yml` / `legacy/config/` |
+| PostgreSQL 9.1–9.6 | 旧版采集器 | [v1.6.1 源码标签中的 `legacy/pg_exporter.yml`](https://github.com/pgsty/pg_exporter/blob/v1.6.1/legacy/pg_exporter.yml) |
 | PostgreSQL 9.0 及更早版本 | 不支持 | — |
 | PgBouncer 1.8+ | 按版本选择采集器 | `0910`-`0940` 采集器文件；连接管理数据库 |
 {.full-width .wide .expand}
 
-PostgreSQL 19 分支覆盖恢复、锁、自动清理评分、WAL、订阅、接收器与复制槽。采集器按服务器版本号选择分支；首次抓取后，检查 `/stat`，确认查询与实际服务器构建匹配。
+PostgreSQL 19 使用新的恢复、锁统计、autovacuum 评分、WAL 与订阅采集分支。WAL 接收器与复制槽复用早期版本的分支。首次抓取后，可通过 `/stat` 检查查询在实际服务器上是否报错。
 
 内置 PgBouncer 采集器要求 1.8 或更高版本。1.8 调整了查询所用的 `SHOW STATS` 字段。最新配置分支未设版本上限；升级 PgBouncer 后，结合[上游变更日志](https://www.pgbouncer.org/changelog.html)检查采集结果。
 
@@ -28,7 +28,7 @@ PostgreSQL 19 分支覆盖恢复、锁、自动清理评分、WAL、订阅、接
 
 v1.6.0 发布基线已以非超级用户通过 PostgreSQL 9.2–9.6（legacy 配置）、10–18 与 19 RC1（默认配置）的主库采集，以及 PgBouncer 1.26.1 实测。PG10–13 使用文档要求的订阅 OID 授权；另验证了物理备库晋升、断连恢复、并发采集／健康检查／重载、HTTPS 认证、软件包安装及从 1.5.0 升级。PG19 证据对应 RC1。后续使用 `282e19d` 的 legacy 配置（已包含在 v1.6.1 源码标签中）补充验证了 PostgreSQL 9.1–9.6 中有 TOAST 和无 TOAST 的表，获取方式见[安装说明](/zh/install/#compatibility)。
 
-v1.6.1 维护版本通过了完整 race 测试与 Go 1.21 HTTP mux 测试、模块与生成配置一致性门禁、六平台交叉编译、RPM／DEB 软件包安装与校验和验证（Debian 12 与 Rocky Linux 9）、公开多架构 Docker 镜像的 CA／TLS／文件内容与流复制主库抓取验证，以及非超级用户 `monitor` 在 PostgreSQL 9.1–9.6（`legacy/pg_exporter.yml`）、PostgreSQL 10–18 与 19 RC1 主库（默认 `pg_exporter.yml`）、PostgreSQL 18 与 19 RC1 物理流复制备库及 PgBouncer 1.26.1 上的实机矩阵验收（全部零查询报错）。Windows、Linux ppc64le 与 Intel macOS 制品仅做构建与校验和检查，没有实际运行验收。上述验证不代表覆盖每种扩展、服务器构建或生产负载。
+v1.6.1 维护版本通过了完整 race 测试与 Go 1.21 HTTP mux 测试、模块与生成配置一致性门禁、六平台交叉编译、RPM／DEB 软件包安装与校验和验证（Debian 12 与 Rocky Linux 9）、公开多架构 Docker 镜像的 CA／TLS／文件内容与流复制主库抓取验证，以及非超级用户 `monitor` 在 PostgreSQL 9.1–9.6（`legacy/pg_exporter.yml`）、PostgreSQL 10–18 与 19 RC1 主库（默认 `pg_exporter.yml`）、PostgreSQL 18 与 19 RC1 物理流复制备库及 PgBouncer 1.26.1 上的实机矩阵验收（全部零查询报错）。Windows、Linux ppc64le 与 Intel macOS 制品仅做构建与校验和检查，没有实际运行验收。CI 检查与发布时的实机验收分别列在 [v1.6.1 发布注记](/zh/release/v1.6.1/#verification-scope)中。
 
 ## 指标、仪表盘与告警兼容性 {#metric-compatibility}
 
@@ -166,14 +166,14 @@ groups:
 | Tarball | macOS | amd64、arm64 |
 | Tarball | Windows | amd64 |
 | RPM | RHEL 兼容 Linux | x86_64、aarch64、ppc64le |
-| DEB | Debian/Ubuntu 兼容 Linux | amd64、arm64、ppc64le |
+| DEB | Debian/Ubuntu 兼容 Linux | amd64、arm64、ppc64el（制品文件名使用 `ppc64le`） |
 | Docker 镜像 | Linux 容器 | amd64、arm64 |
 {.full-width .wide .expand}
 
-发布压缩包包含二进制、合并后的默认配置、许可证、默认环境文件与 systemd 单元。PostgreSQL 9.1–9.6 配置属于历史遗留维护（非主干支持），在 `main` 分支的 `legacy/` 下单独维护，不包含在二进制压缩包中，也不应从旧发布标签获取；获取方式见[安装说明](/zh/install/#compatibility)。macOS 与 Windows 产物适合开发或连接远端目标；软件包提供的服务集成只适用于 Linux。
+发布压缩包包含二进制、合并后的默认配置、许可证、环境文件和 systemd 单元。压缩包和 RPM／DEB 随附 PostgreSQL 10 及以上版本的默认配置。使用 PostgreSQL 9.1–9.6 时，需从 v1.6.1 源码标签单独下载 legacy YAML。软件包提供的 systemd 服务适用于 Linux。[安装说明](/zh/install/#compatibility)
 
 > [!NOTE] v1.4.1 起的 RPM 包名
-> 官方 RPM 包名与产物前缀改为 `pg-exporter`。新包为旧的 `pg_exporter` 名称声明了 `Provides` 与 `Obsoletes`，因此可以直接升级。可执行文件与配置名仍为 `pg_exporter` 和 `/etc/pg_exporter.yml`。
+> GitHub RPM 使用包名和文件名前缀 `pg-exporter`，并为旧包名 `pg_exporter` 声明 `Provides` 和 `Obsoletes`。可执行文件仍为 `pg_exporter`，配置路径为 `/etc/pg_exporter.yml`。`pigsty-infra` 的打包差异见[软件包对照](/zh/install/#file-layout)。
 
 ## 容器约束 {#container-constraints}
 

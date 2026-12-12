@@ -7,13 +7,11 @@ icon: fa-solid fa-cloud-arrow-down
 categories: [Reference]
 ---
 
-Use a Linux package for a managed service, a release archive for a standalone binary, or a container for Docker and Kubernetes. [Download](/download/) compares these options and provides installation commands. This page lists the release files and repository setup.
-
-Repository installation follows the repository’s current package, which can lag the GitHub release. Use the versioned release artifacts below when you need exactly v1.6.1.
+Use a Linux package for a systemd service, a release archive for a standalone binary, or a container for Docker and Kubernetes. [Download](/download/) has the installation commands for each platform. See [file locations](#file-layout) for the paths and permissions each method uses.
 
 ## Pigsty {#pigsty}
 
-[Pigsty](https://pigsty.io) deploys PG Exporter with metrics storage, alert rules, and Grafana dashboards. The command below downloads Pigsty; follow its [installation guide](https://pigsty.io/docs/setup/install/) to configure and deploy the monitoring stack.
+[Pigsty](https://pigsty.io) deploys PG Exporter with metrics storage, alert rules, and Grafana dashboards. For an existing stack, see [the service managed by Pigsty](/deploy/#pigsty). For a new stack, download Pigsty and follow its [installation guide](https://pigsty.io/docs/setup/install/).
 
 ```bash
 curl -fsSL https://repo.pigsty.io/get | bash
@@ -22,39 +20,36 @@ cd ~/pigsty
 
 ## Release {#release}
 
-Download RPM, DEB, or tarball files from the [latest GitHub release](https://github.com/pgsty/pg_exporter/releases/latest):
+For a pinned version, choose an RPM, DEB, or archive from the [v{{< param version >}} release](https://github.com/pgsty/pg_exporter/releases/tag/v{{< param version >}}). The [download page](/download/) lists each file and its SHA-256 digest. On Debian POWER, the `ppc64el` package has a filename ending in `_ppc64le.deb`.
 
-**v{{< param version >}} Release Files:**
+Download `checksums.txt` from the same release. On Linux, run `sha256sum -c checksums.txt --ignore-missing` in the download directory. Each downloaded file should report `OK`. On macOS, compare `shasum -a 256 <file>` with the matching digest.
 
-| Type                    | File                                                                                                                                           |
-|-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
-| DEB (amd64)             | [pg-exporter_{{< param version >}}-1_amd64.deb](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg-exporter_{{< param version >}}-1_amd64.deb)                   |
-| DEB (arm64)             | [pg-exporter_{{< param version >}}-1_arm64.deb](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg-exporter_{{< param version >}}-1_arm64.deb)                   |
-| DEB (ppc64le)           | [pg-exporter_{{< param version >}}-1_ppc64le.deb](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg-exporter_{{< param version >}}-1_ppc64le.deb)               |
-| RPM (aarch64)           | [pg-exporter-{{< param version >}}-1.aarch64.rpm](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg-exporter-{{< param version >}}-1.aarch64.rpm)               |
-| RPM (x86_64)            | [pg-exporter-{{< param version >}}-1.x86_64.rpm](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg-exporter-{{< param version >}}-1.x86_64.rpm)                 |
-| RPM (ppc64le)           | [pg-exporter-{{< param version >}}-1.ppc64le.rpm](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg-exporter-{{< param version >}}-1.ppc64le.rpm)               |
-| Tarball (Linux amd64)   | [pg_exporter-{{< param version >}}.linux-amd64.tar.gz](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg_exporter-{{< param version >}}.linux-amd64.tar.gz)     |
-| Tarball (Linux arm64)   | [pg_exporter-{{< param version >}}.linux-arm64.tar.gz](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg_exporter-{{< param version >}}.linux-arm64.tar.gz)     |
-| Tarball (Linux ppc64le) | [pg_exporter-{{< param version >}}.linux-ppc64le.tar.gz](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg_exporter-{{< param version >}}.linux-ppc64le.tar.gz) |
-| Tarball (macOS amd64)   | [pg_exporter-{{< param version >}}.darwin-amd64.tar.gz](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg_exporter-{{< param version >}}.darwin-amd64.tar.gz)   |
-| Tarball (macOS arm64)   | [pg_exporter-{{< param version >}}.darwin-arm64.tar.gz](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg_exporter-{{< param version >}}.darwin-arm64.tar.gz)   |
-| Tarball (Windows amd64) | [pg_exporter-{{< param version >}}.windows-amd64.tar.gz](https://github.com/pgsty/pg_exporter/releases/download/v{{< param version >}}/pg_exporter-{{< param version >}}.windows-amd64.tar.gz) |
-{.full-width .wide .expand}
-
-Install a downloaded RPM with `sudo dnf install ./<package>.rpm`, or a DEB with `sudo apt install ./<package>.deb`. For an archive, extract it and install the binary in your `$PATH`. Archives also include `pg_exporter.yml`, `package/pg_exporter.default`, `package/pg_exporter.service`, and `LICENSE`.
-
-After installation, run `pg_exporter --version`. Package users can [start the systemd service](/deploy/#systemd-deployment-rpmdeb-packages). For an archive installation, prepare the monitoring credentials and use the [foreground example](/deploy/#process-settings).
+Install an RPM with `sudo dnf install ./<package>.rpm` or a DEB with `sudo apt install ./<package>.deb`. For an archive, use the [quick start](/start/#install) to install the binary and collector YAML together. Check the installed version with `pg_exporter --version`.
 
 > [!NOTE] RPM package rename
-> Starting with `v1.4.1`, the official RPM package name and artifact prefix change from `pg_exporter` to `pg-exporter`, matching the DEB package and repository install commands. The new RPM also provides and obsoletes the legacy `pg_exporter` package name, allowing direct upgrades from earlier releases.
+> Since v1.4.1 the GitHub RPM has been named `pg-exporter`. It provides and obsoletes the old name `pg_exporter`. The `1.6.1-1PGSTY` repository RPM omits that replacement metadata.
 
-Download `checksums.txt` from the same release and verify files before installation. On Linux, run `sha256sum -c checksums.txt --ignore-missing` in the download directory; each downloaded artifact must report `OK`. On macOS, calculate `shasum -a 256 <file>` and compare its digest with the matching line in `checksums.txt`.
+## File locations {#file-layout}
+
+Both Linux package sources install `/usr/bin/pg_exporter` and run the service as `prometheus`. Collectors are in `/etc/pg_exporter.yml`, and systemd reads the service environment from `/etc/default/pg_exporter`.
+
+| Installation | Service unit or executable | Configuration |
+|:---|:---|:---|
+| GitHub RPM / DEB (`1.6.1-1`) | RPM `/usr/lib/systemd/system/pg_exporter.service`<br>DEB `/lib/systemd/system/pg_exporter.service` | Both configuration files are `0700 prometheus:prometheus`. |
+| `pigsty-infra` RPM / DEB (`1.6.1-1PGSTY`) | `/usr/lib/systemd/system/pg_exporter.service` for both | Both files are `0640`. The YAML is owned by `root:prometheus`, the environment file by `root:root`. |
+| Release archive | `pg_exporter` at the archive root (`pg_exporter.exe` on Windows) | `pg_exporter.yml` and `LICENSE` at the root, with templates in `package/pg_exporter.default` and `package/pg_exporter.service`. |
+| Container image | `/bin/pg_exporter`, running as root by default | Mount custom collectors read-only at `/etc/pg_exporter.yml`. Pass service settings as container environment variables. |
+{.full-width .wide .expand}
+
+GitHub packages leave service enablement and startup to you. On first install, `pigsty-infra` runs `systemctl preset`, so host policy determines whether the service is enabled at boot. With either package, set `PG_EXPORTER_URL` in `/etc/default/pg_exporter`, then run `sudo systemctl enable --now pg_exporter`. See [systemd deployment](/deploy/#systemd-deployment-rpmdeb-packages).
+
+The archive’s unit template expects `/usr/bin/pg_exporter`. If you installed the binary in `/usr/local/bin`, update the path in `ExecStart` before using the template. On upgrade, merge the new collector YAML with any local changes to pick up SQL fixes.
 
 ## Repository {#repository}
 
-The `pg-exporter` package is also available in the [`pigsty-infra`](https://ext.pgsty.com/repo/infra) repo.
-You can add the repo to your system and install it with your OS package manager:
+The [`pigsty-infra` repository](https://pigsty.io/docs/repo/infra/) distributes its own builds of `pg-exporter`. Its package version can lag GitHub. Add the repository for your distribution to install and upgrade with the system package manager.
+
+The commands below use the global host, `repo.pigsty.io`. In mainland China, use `repo.pigsty.cc` for both the signing key and the repository URL.
 
 ### YUM {#yum}
 
@@ -105,7 +100,7 @@ docker run --rm pgsty/pg_exporter:{{< param version >}} --version
 
 The image includes `/etc/pg_exporter.yml`. Mount a replacement there for custom collectors. Auto-discovery is already enabled; set `PG_EXPORTER_AUTO_DISCOVERY=false` to disable it.
 
-Use the [Docker deployment example](/deploy/#docker-deployment) to mount the connection secret and start the container. The `scratch` image includes the system CA bundle and license, but no shell. Publicly trusted certificates can use the bundled roots; mount your private CA and set `sslrootcert` when using a private PKI with `sslmode=verify-ca` or `verify-full`.
+Use the [Docker deployment example](/deploy/#docker-deployment) to mount the connection secret and start the container. The shell-free `scratch` image includes the system CA bundle at `/etc/ssl/certs/ca-certificates.crt` and the license at `/LICENSE`. For a private CA, mount its certificate and set `sslrootcert` when using `sslmode=verify-ca` or `verify-full`.
 
 ## Build from Source {#build-from-source}
 
@@ -124,13 +119,13 @@ This installs the binary at `/usr/local/bin/pg_exporter`. Use the [foreground ex
 
 ## Compatibility {#compatibility}
 
-Use the default configuration for PostgreSQL 10 and later; it includes PostgreSQL 19 branches. PostgreSQL 9.1–9.6 uses the [legacy bundle maintained on main](https://github.com/pgsty/pg_exporter/tree/main/legacy), separately from versioned binary archives and RPM/DEB packages. Download that bundle independently of the binary:
+The default configuration covers PostgreSQL 10 and later, including version-specific branches for PostgreSQL 19. For PostgreSQL 9.1–9.6, download the [legacy YAML from the v1.6.1 source tag](https://github.com/pgsty/pg_exporter/blob/v1.6.1/legacy/pg_exporter.yml) alongside the binary:
 
 ```bash
 curl -fSL https://raw.githubusercontent.com/pgsty/pg_exporter/v1.6.1/legacy/pg_exporter.yml -o pg_exporter-legacy.yml
 pg_exporter --config=pg_exporter-legacy.yml --url='postgres://monitor@localhost:5432/postgres'
 ```
 
-For PostgreSQL 9.1, use the pinned v1.6.1 configuration above, or main at `282e19d` or later. This configuration fix handles tables without a TOAST relation; the older query in v1.6.0 and earlier source tags can fail with `could not open relation with OID 0` and omit all `pg_table_size_*` samples. Binary archives and RPM/DEB packages still distribute only the default PostgreSQL 10+ configuration.
+The legacy bundles in source tags v1.2.0 through v1.6.0 contain a table-size query that can fail on PostgreSQL 9.1 with `could not open relation with OID 0` for tables without TOAST storage. This drops that collector’s `pg_table_size_*` samples. The v1.6.1 source tag includes the fix. Binary archives and RPM/DEB packages ship only the default PostgreSQL 10+ config.
 
 The bundled PgBouncer collectors require 1.8 or later. See [Compatibility](/compatibility/) for version selection, architectures, and collector prerequisites.

@@ -10,7 +10,7 @@ search_keywords: [pg_exporter, postgres exporter, PostgreSQL monitoring, PgBounc
 search_boost: 1.6
 ---
 
-PG Exporter collects PostgreSQL and PgBouncer metrics for Prometheus. These manuals describe **[v{{< param version >}}](https://github.com/pgsty/pg_exporter/releases/tag/v{{< param version >}})**.
+PG Exporter collects PostgreSQL and PgBouncer metrics for Prometheus. See the architecture diagram on the [project homepage](/). These manuals describe **[v{{< param version >}}](https://github.com/pgsty/pg_exporter/releases/tag/v{{< param version >}})**.
 
 ## Start here {#start-here}
 
@@ -44,4 +44,16 @@ PG Exporter collects PostgreSQL and PgBouncer metrics for Prometheus. These manu
 
 Open search with {{< kbd "Ctrl" "K" >}} on Windows/Linux or {{< kbd "⌘" "K" >}} on macOS.
 
-Source code and issues are at [pgsty/pg_exporter](https://github.com/pgsty/pg_exporter).
+## Live demo {#live-demo}
+
+Select a PostgreSQL instance to see its scrape duration, collector errors, and cache hits in the [PGSQL Exporter dashboard](https://demo.pigsty.io/ui/d/pgsql-exporter).
+
+## Community and support {#community-and-support}
+
+Ask usage questions in [GitHub Discussions](https://github.com/pgsty/pg_exporter/discussions) and report defects in [Issues](https://github.com/pgsty/pg_exporter/issues).
+
+### License {#license}
+
+PG Exporter uses the [Apache License 2.0](https://github.com/pgsty/pg_exporter/blob/main/LICENSE). The original documentation on this site uses [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The deployment and collector guides include examples adapted from the [Pigsty project’s documentation](https://pigsty.io/docs/about/license/).

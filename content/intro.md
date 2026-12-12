@@ -15,9 +15,9 @@ Each exporter process monitors one PostgreSQL instance or one PgBouncer instance
 
 A collector is a SQL query with a YAML definition. The definition tells the exporter how to convert result columns into metrics and labels.
 
-On the first scrape, the exporter selects collectors for the target's version, role, and installed extensions. PostgreSQL database discovery can add connections to other databases in the same instance.
+The exporter selects queries for the PostgreSQL version, role, and installed extensions. For example, PostgreSQL 17 moved checkpoint statistics from `pg_stat_bgwriter` to `pg_stat_checkpointer`. The same collector configuration reads the appropriate view on PostgreSQL 16 and 17.
 
-When Prometheus requests `/metrics`, the exporter runs the selected queries and returns their metrics. A collector can cache its results for a configured time, called its TTL. Until that time expires, scrapes reuse the cached results.
+On each `/metrics` request, the exporter checks the target and updates its plan if those facts have changed. Each collector can reuse its cached results until its time to live (TTL) expires. Database discovery can also collect metrics from other databases in the same instance.
 
 The exporter provides the HTTP endpoint. Prometheus stores the history; Grafana or another dashboard tool displays it.
 
@@ -25,7 +25,7 @@ The exporter provides the HTTP endpoint. Prometheus stores the history; Grafana 
 
 The bundled collectors cover activity, replication, WAL, locks, transactions, database objects, and selected extensions. They use PostgreSQL monitoring views and PgBouncer administration commands. [Bundled collectors](/collectors/) lists their metrics and required permissions.
 
-The exporter also reports its own state. For example, `pg_up` reports whether the main database scrape completed without a fatal error. `pg_version` identifies the database version, and `pg_in_recovery` identifies its role.
+For a PostgreSQL target, `pg_up` reports the outcome of the main database scrape. `pg_version` gives the numeric server version, and `pg_in_recovery` is `1` on a standby and `0` on a primary. For a PgBouncer target, check `pgbouncer_up` and `pgbouncer_version` for the pooler’s status and version.
 
 ## Customize collection {#customize-collection}
 

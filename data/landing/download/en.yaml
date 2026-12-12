@@ -1,48 +1,22 @@
-# Install commands and artifact checksums come from data/download/pg-exporter.yaml.
 sections:
-- hero
-- type: download
-  partial: pgx/content-section
-- cta
+  - type: hero
+    partial: pgx/download-hero
+  - type: download
+    partial: pgx/content-section
+
 hero:
-  eyebrow: Download
-  title: Install PG Exporter
-  desc: Use a package for a Linux service, an archive for a standalone binary, or a container image. Pigsty installs
-    the exporter as part of a monitoring stack.
-  note: v1.6.1 · Linux · macOS · Windows · amd64 / arm64 / ppc64le
-  note_icon: fa-solid fa-box-archive
-  align: center
-  title_size: 3.4rem
-  actions:
-  - label: Latest GitHub release
-    url: https://github.com/pgsty/pg_exporter/releases/latest
-    icon: fa-brands fa-github
-    style: primary
-    external: true
-  - label: Installation reference
-    url: install/
-    icon: fa-solid fa-cloud-arrow-down
-    style: ghost
-  detail:
-    label: New here? Start with your first scrape
-    url: start/
-    icon: fa-solid fa-rocket
+  title: Download **PG Exporter**
+  desc: Install a Linux service with DEB or RPM, or download a standalone archive for your system and CPU.
+  stable: Stable release
+  release_notes: Release notes
+  checksums: SHA-256 checksums
+  formats:
+    deb: Debian · Ubuntu
+    rpm: RHEL · Rocky · AlmaLinux
+    tar.gz: Standalone binary
+
 download:
-  eyebrow: Installation methods
-  title: Choose an installation method
-  desc: The Linux package name is `pg-exporter`. The executable and service are named `pg_exporter`.
-  keys:
-  - pg-exporter
-cta:
-  title: 'Next: configure and verify'
-  desc: Follow the quick start to connect to PostgreSQL and verify a scrape.
-  actions:
-  - label: Quick start
-    url: start/
-    icon: fa-solid fa-rocket
-    style: primary
-  - label: pgsty/pg_exporter
-    url: https://github.com/pgsty/pg_exporter
-    icon: fa-brands fa-github
-    style: ghost
-    external: true
+  class: pgx-download-methods
+  title: Installation commands
+  desc: 'Choose how to install the exporter, then [connect it to PostgreSQL](/start/#create-monitoring-user). See [Installation](/install/#file-layout) for service and configuration paths.'
+  keys: [pg-exporter]

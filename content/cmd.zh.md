@@ -32,7 +32,7 @@ PG Exporter 按以下顺序选择连接 URL：
 
 高优先级 URL 会覆盖 URL 文件。选择 URL 文件时，该文件必须可读并包含非空的有效 URL。URL 语法、转义或查询参数名错误会阻止启动，诊断不会输出连接串。
 
-显式数据库身份按 `lib/pq` 解析，包括 `dbname` 与 `database` 查询参数别名。自动发现会替换路径并清除这两个别名，再连接各发现数据库，同时保留凭据、TLS 选项与库名中的特殊字符。
+显式数据库身份按 `lib/pq` 解析，包括 `dbname` 与 `database` 查询参数别名。连接每个自动发现的数据库时，导出器将 URL 路径替换为该库名，并移除这两个别名和 `service=` 查询参数，避免它们覆盖新目标。URL 中显式指定的凭据和 TLS 选项，以及库名中的特殊字符，均会保留。
 
 URL 未指定 `sslmode` 时，PG Exporter 会补上 `sslmode=disable`。采集器配置独立解析：
 先取 `--config`，再取 `PG_EXPORTER_CONFIG`，最后依次查找
@@ -68,8 +68,9 @@ URL 中省略的字段可由驱动支持的环境变量补齐，例如 `PGHOST`�
 Go/进程指标与健康端点仍然可用。`--disable-cache` 绕过主查询结果缓存，
 谓词查询仍使用各自配置的缓存。
 
-将 `--connect-timeout` 设为高于目标正常往返耗时的值。零值或负值仍使用 100 ms。
-采集器 SQL 使用独立的 YAML `timeout`。固定标签附加到指标序列上，Tag 用来选择采集器。
+`--connect-timeout` 用于每次元数据预检操作和健康探测，非正值按 100 毫秒处理。连接建立的超时可通过 DSN 参数 `connect_timeout` 设置，单位为秒。采集器 SQL 使用独立的 YAML `timeout`，单位也是秒。
+
+`--label` 为 YAML 指标和 exporter 自身指标附加固定标签。Go、进程和 HTTP 处理器指标使用各自的标签。`--tag` 用来选择采集器。
 
 ## HTTP 参数 {#http-flags}
 
